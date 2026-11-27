@@ -1,6 +1,26 @@
 # mindtask — Status
 
-## Current Phase: 0.15.0 (Phase 1, safe writes) on branch `release/0.15.0`; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
+## Current Phase: 0.16.0 (Phase 2, correct output and import) on branch `release/0.16.0`, stacked on 0.15.0; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
+
+**0.16.0-dev (2026-11-27, branch `release/0.16.0` on top of
+`release/0.15.0`; not merged, tagged or published): Phase 2, correct output
+and import** — task 299 of the ideas tracker, plus the type-level items of
+tasks 140/141. Schedule: an unestimated task is never critical, a
+zero-length project has none, `critical_chains`, basis and unestimated count
+in every output (F14, F21). Gantt from shared chart rows
+(`mindtask::chart`), mode from the data, `--by schedule|due`, one
+constraint per dependency, lengths to the hour (F13) — no bar for an
+unestimated task on either board fixture (0.14.0: 120 and 33). Markdown
+escaped once, checked with a CommonMark parser (F11). PlantUML `<U+XXXX>`
+labels, checked with PlantUML 1.2026.6 (F12). Import: umbrellas apart from
+node names, line-numbered errors, trim once, randomized test (F16).
+`validate` reports every problem, stored values included, `--no-refs`
+(F7). Refs: percent-decoding, `ref mv --prefix`, permission errors (F17).
+`schema` key on all JSON. Typed export root, `ExportError`, `GraphError`,
+`DueError`, clap value enums, `project_tree` split, one `clippy --fix`
+(I5, I6, S7, A3, A4, A5). Gate 416 tests. Left of task 141: unicode-width
+(moved to Phase 3 with F19), splitting `concept::report`, in-file tests for
+the CLI modules.
 
 **0.15.0-dev (2026-11-27, branch `release/0.15.0`, pushed; not merged,
 tagged or published): Phase 1, safe writes** — tasks 291–297 of the ideas

@@ -62,7 +62,7 @@ Data is stored in `.mindtask.json` in the current directory — human-readable, 
 
 ```sh
 mindtask init [--timezone <IANA_TZ>]    # Create a new .mindtask.json (or the file named by -f)
-mindtask validate                       # Check tree + DAG integrity, and that every relative ref's file exists
+mindtask validate [--no-refs]           # Report every problem: structure, stored values, stale offsets, and (unless --no-refs) refs whose file is missing
 mindtask config timezone [<IANA_TZ>]    # Get or set the project timezone
 mindtask config timezone --show         # Show the current timezone
 mindtask config wrap-width [<COLS>]     # Get or set the description wrap width
@@ -80,6 +80,17 @@ dry runs, and writes that change nothing (`task state` to the state a task
 already has, `link` to a concept already linked) leave the file — and its git
 diff — untouched.
 
+`validate` lists every problem it finds, each with the concept or task it
+concerns, instead of stopping at the first. **Structural** problems — a
+duplicate ID, a missing parent, dependency or concept, a parent cycle, a
+dependency cycle (with the tasks on it), an unknown timezone — make every
+other command refuse the file until they are fixed. **Stored values** that a
+command would refuse as input — an empty, padded or control-character name, a
+blank description, a duration outside 0 to 36500 days, an unusable ref, a
+dependency listed twice — are reported but do not stop the other commands; a
+hand edit or an older writer can leave them. `--no-refs` skips the ref check,
+the only part that touches the filesystem.
+
 The exit status tells failures apart:
 
 | Status | Meaning |
@@ -87,7 +98,7 @@ The exit status tells failures apart:
 | 0 | Success |
 | 1 | Runtime error: unknown ID, refused change, unreadable or invalid file |
 | 2 | Usage error: unknown command, missing or malformed argument |
-| 3 | A check failed: `validate` found a structural problem or a broken ref |
+| 3 | A check failed: `validate` found a problem (structure, a stored value, a stale offset, a broken or unchecked ref), or `skill check` a stale skill |
 
 ### Concepts
 
@@ -186,34 +197,44 @@ take `--format`:
 ```sh
 mindtask report --format md -d=short > report.md    # a page beside the project file
 mindtask report --format json --state all > report.json
-mindtask schedule --format json | xq '.critical_path'
+mindtask schedule --format json | xq '.critical_chains'
 ```
 
 **Markdown.** Each document carries its own H1 (`# Project report`, `# Tasks`,
 `# Concepts`, `# Schedule`). The concept tree is a nested bullet list,
-`Name {ID}`; with `-d` the description follows after ` — ` (the lede for
-`=short`, the whole text otherwise) and refs follow as links. Tasks are one
+`Name {ID}`; with `-d` the description follows after ` — ` (for `=short`, the
+text on one line cut at 80 characters — a fixed length, so the page does not
+depend on the terminal; the whole text otherwise) and refs follow as links. Tasks are one
 GFM table per concept group under a `###` heading (the breadcrumb), with the
 usual columns plus a `Description` column when `-d` is given and a `Refs`
 column when any shown task has refs. Relative refs stay relative to the
-project file, so write the page beside it. Cells escape `|` and turn newlines
-into `<br>`; the `--state` footer and the empty-case sentences print in
-italics.
+project file, so write the page beside it. User text is escaped once: every
+character Markdown would read as syntax (`|`, `*`, `_`, `<`, `&`, `[`, a
+leading `#`, `-` or `1.` in a list item, …) is backslash-escaped, so names and
+descriptions show exactly as written, and line breaks become `<br>` — the only
+HTML in the page. A test reads the output back with a CommonMark parser. The
+`--state` footer and the empty-case sentences print in italics.
 
-**JSON.** The shape is the `mindtask::report` types (see [Library](#library)),
-stable across patch releases:
+**JSON.** The shape is the `mindtask::report` types (see [Library](#library)).
+Every document starts with a `schema` key naming it and its version —
+`mindtask.report.v1`, `mindtask.task-list.v1`, `mindtask.concept-tree.v1`,
+`mindtask.schedule.v1`. A key may be added without a new version; a key removed
+or changed in meaning bumps the number.
 
-- `report` → `{ timezone?, states, concepts, groups, hidden }` — `concepts`
+- `report` → `{ schema, timezone?, states, concepts, groups, hidden }` — `concepts`
   is the nested tree (`id`, `name`, `description?`, `refs?`, `children`);
   `groups` is the grouped table (`concept` — `null` for the unlinked group —,
   `title`, `tasks`); `hidden` counts the rows the `--state` filter removed
   per state.
-- `task ls` → `{ states, tasks, hidden }`, the flat ID-ordered list.
-- `concept tree` → `{ concepts }`.
-- `schedule` → `{ duration, critical_path, tasks }` — `tasks` carries every
-  CPM figure per task (`earliest_start`, `latest_finish`, `slack`,
-  `critical`, …); `--critical` narrows `tasks` but `critical_path` is always
-  the full path.
+- `task ls` → `{ schema, states, tasks, hidden }`, the flat ID-ordered list.
+- `concept tree` → `{ schema, concepts }`.
+- `schedule` → `{ schema, basis, duration, estimated, unestimated,
+  critical_path, critical_chains, critical_chains_truncated, tasks }` —
+  `basis` is `"baseline"` (see [Scheduling](#scheduling)); `critical_path` is
+  every critical task, `critical_chains` each longest chain on its own (at most
+  20); `tasks` carries every CPM figure per task (`estimated`,
+  `earliest_start`, `latest_finish`, `slack`, `critical`, …). `--critical`
+  narrows `tasks`, never the path or the chains.
 
 A task row is `{ id, name, state, description?, duration?, due?, depends_on,
 concepts, refs? }`, with `due` as an RFC 9557 string in the project
@@ -268,8 +289,9 @@ Markdown knowledge bundle sitting beside the project file, or a URL.
 ```sh
 mindtask ref add (--task <ID> | --concept <ID>) <URI>   # Attach a citation
 mindtask ref rm  (--task <ID> | --concept <ID>) <URI>   # Detach it (exact string)
-mindtask ref ls [--broken]                              # Every ref with its status: ok, missing, external
+mindtask ref ls [--broken]                              # Every ref with its status: ok, missing, permission denied, external
 mindtask ref mv <OLD> <NEW> [--dry-run]                 # Rewrite every ref whose path is OLD (fragments kept)
+mindtask ref mv --prefix <OLD> <NEW> [--dry-run]        # Also every ref under OLD as a directory (wiki/a.md -> docs/a.md)
 mindtask task add <NAME> --ref <URI> ...                # Attach at creation (repeatable); same for concept add
 ```
 
@@ -278,7 +300,7 @@ the presence of a scheme:
 
 | Kind | Example | Checked how |
 | --- | --- | --- |
-| Relative | `knowledge/llm-wiki.md`, `RND/log.md#2026-08-01`, `RND/` | Resolved against the **project file's directory** (never the working directory, so `-f` from elsewhere behaves the same); `validate` fails when the file is missing. A `#fragment` is kept but not checked; a directory counts as existing. |
+| Relative | `knowledge/llm-wiki.md`, `RND/log.md#2026-08-01`, `RND/`, `My%20Notes.md` | Resolved against the **project file's directory** (never the working directory, so `-f` from elsewhere behaves the same), percent-decoded first (a ref holds no space, so `My Notes.md` is cited as `My%20Notes.md`; a path that is not valid percent-encoding is looked up as written); `validate` fails when the file is missing. A `#fragment` is kept but not checked; a directory counts as existing. A target behind a directory that cannot be searched shows as `permission denied`, not missing, and `validate` lists it as unchecked. |
 | Absolute | `https://…`, `mailto:…` | Syntax only — never fetched. `ref ls` shows it as `external`. |
 
 Rejected at the door: an empty value, any whitespace or control character, a
@@ -290,7 +312,9 @@ insertion order.
 `search` matches refs and prints the hit beneath the row. A broken ref never
 blocks an operational command — only `validate` and `ref ls` look at the
 filesystem — so a renamed page cannot lock you out of your own tracker; it
-fails `validate` until `ref mv` (or `ref rm`) repairs the citations.
+fails `validate` until `ref mv` (or `ref rm`) repairs the citations. When a
+whole directory moved, `ref mv --prefix wiki docs` rewrites every ref under
+`wiki/` — whole path segments only, so `wikis/` is left alone.
 
 ### Search
 
@@ -316,14 +340,23 @@ durations (in days) and finish-to-start dependencies: each task's earliest
 start/finish, its slack, the critical path, and the overall project duration.
 
 ```sh
-mindtask schedule                 # full schedule table + critical path
+mindtask schedule                 # full schedule table + critical chains
 mindtask schedule --critical      # only the critical-path tasks
 mindtask schedule --format json   # every CPM figure per task, as data
 ```
 
-Times are day-offsets from the project start. Tasks without a `--duration` are
-treated as zero-day milestones; if no task has a duration there is nothing to
-schedule and the command says so.
+Times are day-offsets from the project start. A task without a `--duration`
+is *unestimated*: it takes no time, so it still passes its dependencies on,
+but it is never critical — the schedule cannot put a task on the longest path
+without knowing how long it takes — and its duration prints as `-`. An
+explicit `--duration 0` is a milestone and can be critical. If no task has a
+duration above zero there is nothing to schedule, no task is critical, and
+the command says so.
+
+When several chains tie for longest, the critical path is all of their
+tasks together; `Critical chains` lists each chain on its own (at most 20),
+walking only dependencies with no gap. Every rendering ends with the basis
+line: a baseline, and how many tasks have no duration.
 
 The schedule is a **baseline, not a forecast**: it describes the undated plan
 from its durations and dependencies alone. Task state, due dates and today's
@@ -344,8 +377,15 @@ mindtask import <FILE|-> --under <ID> [--min-docs <N>] [--reparent] [--dry-run]
 The importer takes the graph's `is-a` edges and projects that sub-DAG onto a
 tree merged under concept `<ID>`: multi-parent nodes keep their highest-weight
 parent, cycles are broken at their weakest edge, and parentless concepts are
-grouped under a category umbrella. `--min-docs <N>` drops nodes seen in fewer
-than `N` documents (default 1).
+grouped under a category umbrella (named `<category> (category)` when a node
+already carries the category's name, so the two never merge). `--min-docs <N>`
+drops nodes seen in fewer than `N` documents (default 1).
+
+The input is checked line by line: a `node` line or an `is-a` edge with a
+missing or wrongly typed field, a line without `type`, or a name the tree
+cannot hold is an error naming the line, and nothing is imported. Lines of a
+`type` the importer does not read are skipped and counted. Names are trimmed,
+so a padded name matches its concept on the next run.
 
 Merging is by name within the target subtree and **add-only by default** —
 existing concepts are never moved or deleted. When a projected parent differs
@@ -363,7 +403,7 @@ script can never mistake a placeholder for a diagram; so do `dot gantt` and
 `dot wbs`.
 
 ```sh
-mindtask export <FORMAT> <DIAGRAM> [ROOT_ID]
+mindtask export <FORMAT> <DIAGRAM> [ROOT_ID] [--by schedule|due]
 ```
 
 Diagram types:
@@ -372,7 +412,7 @@ Diagram types:
 |---------|-------------|--------------|---------|
 | `tree`  | Concept tree (mindmap / left-to-right graph) | Concept ID (renders subtree) | plantuml, dot |
 | `dag`   | Task dependency graph | Task ID (renders downstream) | plantuml, dot |
-| `gantt` | Gantt chart — CPM schedule when tasks have dependencies, else due dates | — (rejected if given) | plantuml |
+| `gantt` | Gantt chart — by schedule or by due date (see below) | — (rejected if given) | plantuml |
 | `wbs`   | Work breakdown structure (concepts + tasks) | Concept ID (renders subtree) | plantuml |
 
 Examples:
@@ -382,7 +422,8 @@ mindtask export plantuml tree           # Full concept tree
 mindtask export plantuml tree 1         # Subtree rooted at concept 1
 mindtask export plantuml dag            # Full task DAG
 mindtask export plantuml dag 1          # Task 1 and its downstream dependents
-mindtask export plantuml gantt          # Gantt chart (computed schedule, or due dates)
+mindtask export plantuml gantt          # Gantt chart, by schedule or due date as the data allows
+mindtask export plantuml gantt --by due # Gantt chart of the due dates
 mindtask export plantuml wbs            # Work breakdown structure
 mindtask export plantuml wbs 1          # WBS subtree rooted at concept 1
 mindtask export dot tree                # Concept tree as a Graphviz digraph
@@ -403,15 +444,32 @@ project has durations, the critical path — its tasks and the edges between
 them — is drawn bold. Several concept roots hang under a synthetic *Project*
 node, as in the PlantUML mindmap.
 
+#### The Gantt chart
+
+The chart is drawn **by schedule** — bars at their CPM offsets, one
+`starts at` constraint per dependency, the critical path in red — or **by due
+date**, each bar ending on its task's due day in the project timezone.
+Without `--by` it is by schedule when some task has a duration above zero, by
+due date when none does but some task has a due date, and an error when
+neither (nothing to chart). A task without a duration is never a bar: by
+schedule it is left off, by due date it is a milestone on its due day; a
+duration of `0` is a milestone either way. Lengths are written to the hour
+(`1 day and 12 hours`), PlantUML's finest unit. What the chart leaves out or
+rounds is printed to stderr (`note: 12 tasks without a duration are not on the
+chart`) and repeated as a comment in the chart, so stdout stays a clean
+diagram.
+
 #### Names in generated diagrams
 
-Names are user text written into diagram syntax that has no escape mechanism of
-its own, so a few characters are substituted to keep the output well-formed:
-whitespace runs (including newlines) collapse to a single space, `"` becomes
-`'` inside PlantUML quoted labels, and `[`/`]` become `(`/`)` inside bracketed
-ones; DOT labels escape `"` and `\` instead, as that syntax allows. A name
-that reduces to nothing renders as `(unnamed)`. Ordinary names pass through
-untouched.
+Names are user text written into diagram syntax. Whitespace runs (including
+newlines) collapse to a single space everywhere. PlantUML reads markup in
+every label — Creole (`**bold**`, `--strike--`, `~`), HTML-like tags,
+`%functions()`, `$variables`, `[[links]]`, `\n` — so every character that
+could start markup is written by its code point, `<U+XXXX>`, which PlantUML
+shows as the character itself; a name renders exactly as written, quotes and
+brackets included. DOT labels escape `"` and `\`, as that syntax allows. A
+name that reduces to nothing renders as `(unnamed)`. Ordinary names pass
+through untouched.
 
 Tasks are identified in the output by their ID (`t<id>`), with the name used
 only as a display label — so two tasks sharing a name stay distinct in the
@@ -529,11 +587,12 @@ is removed by the next write.
 mindtask is also usable as a Rust library (`use mindtask::...`):
 
 - `mindtask::model` — `Project`, `Concept`, `Task`, typed IDs (`ConceptId`, `TaskId`), input validation (`validate_name`, `validate_duration`, `validate_ref`, `blank_as_none`), ref classification (`reference::{RefOwner, RefKind, classify}`), `FORMAT_VERSION`
-- `mindtask::graph` — Tree validation, DAG cycle detection, topological sort, project validation
+- `mindtask::graph` — Tree validation, DAG cycle detection, topological sort, project validation (`GraphError`), every problem at once (`check::check_project`), the CPM schedule
 - `mindtask::refs` — Ref resolution against the project file's directory and the existence check (`base_dir`, `status`, `check`)
 - `mindtask::store` — JSON persistence (load/save; refuses newer format versions)
-- `mindtask::report` — View models behind the listings (`Report`, `TaskListing`, `ScheduleView`, `concept_tree`; the primary-concept grouping and breadcrumbs) — also the shape of the CLI's JSON output
-- `mindtask::export` — Diagram generation (PlantUML for every diagram, Graphviz DOT for tree and dag; Mermaid returns an error)
+- `mindtask::report` — View models behind the listings (`Report`, `TaskListing`, `ScheduleView`, `ConceptTree`; the primary-concept grouping and breadcrumbs) — also the shape of the CLI's JSON output
+- `mindtask::chart` — The Gantt chart's rows (`Chart::build`, by schedule or due date), the view model every Gantt renderer draws from
+- `mindtask::export` — Diagram generation: `render(project, Format, Diagram)` with the root typed per kind, returning the text and its notes or an `ExportError` (PlantUML for every diagram, Graphviz DOT for tree and dag; Mermaid returns an error)
 
 ## License
 

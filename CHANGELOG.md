@@ -6,7 +6,105 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Work towards 0.15.0 (safe writes), from the 0.14.0 review
+Work towards 0.16.0 (correct output and import), from the 0.14.0 review
+(`docs/REVIEW-0.14.0.md`), on top of 0.15.0. File format unchanged.
+
+### Fixed
+- **No chart bar for a task without a duration** (F13). The Gantt export
+  picked its mode by "any dependency exists": the 115-task tracker rendered
+  as 115 zero-length critical bars, and durations without dependencies gave
+  an empty chart with exit 0. The chart is now drawn from shared chart rows
+  (`mindtask::chart`), by schedule when some task has a duration above zero,
+  by due date when none does but some has a due date, and an error when
+  neither. By schedule only estimated tasks are drawn; by due date a task
+  without a duration is a milestone on its due day. Every task left out is
+  counted on stderr (`note: …`) and as a comment in the chart. Each
+  dependency is its own `starts at` constraint, and lengths are written to
+  the hour (`1 day and 12 hours`) instead of being rounded to whole days;
+  a duration that is not a whole hour is rounded and reported.
+- **The schedule refuses what it cannot know** (F14, F21). A task without a
+  duration takes no time but is never critical; a project of length zero
+  has no critical task. Every rendering says the schedule is a baseline and
+  how many tasks have no duration, and an unestimated task's duration prints
+  as `-`.
+- **Markdown escapes once** (F11). Cells were escaped twice, so a `|` in a
+  name split its table row, while HTML, entities, emphasis and leading block
+  markers passed through raw. User text now becomes Markdown in one place,
+  every syntax character backslash-escaped; a test reads the output back
+  with a CommonMark parser and checks every cell, item and heading.
+- **PlantUML labels show as written** (F12). A name ending in a backslash
+  swallowed the next node, and Creole markup, HTML-like tags and
+  `%functions()` were interpreted. Every character that can start markup is
+  now written as `<U+XXXX>`; checked against PlantUML 1.2026.6 in the
+  mindmap, WBS, component and Gantt positions. Quotes and brackets in names
+  are no longer replaced.
+- **Import no longer drops data silently** (F16). A node named like a
+  category umbrella became its own parent and vanished with its subtree; the
+  umbrella is now `<category> (category)` in that case. A malformed `node`
+  line or `is-a` edge (missing or wrongly typed field), a line without
+  `type`, or an unusable name is an error naming the line, instead of being
+  skipped. A padded node name was stored trimmed but matched untrimmed, so
+  every rerun added it again; names are trimmed once, at parse time. Lines
+  of an unknown type are still skipped, and now counted.
+- **A ref to a file that cannot be checked is not called missing** (F17): a
+  target behind a directory that cannot be searched shows as
+  `permission denied`; `validate` lists it apart from broken refs.
+
+### Added
+- **`validate` reports every problem** (F7), each with the concept or task
+  it concerns, instead of stopping at the first: structural problems
+  (duplicate IDs, missing parent, dependency or concept, parent cycles as a
+  path, dependency cycles with the tasks on them, unknown timezone) and
+  stored values the commands would refuse as input (empty, padded or
+  control-character names, blank descriptions, durations outside 0 to
+  36500, unusable refs, entries listed twice). Value problems fail
+  `validate` but do not stop other commands. `validate --no-refs` skips the
+  filesystem check. Library: `mindtask::graph::check::check_project`.
+- **`export plantuml gantt --by schedule|due`** forces the chart's basis.
+- **`critical_chains`** in the schedule: each tied longest chain on its own
+  (at most 20, `critical_chains_truncated` past that), in project order, in
+  every rendering and the Typst template.
+- **Percent-encoded refs resolve** (F17): `My%20Notes.md` finds
+  `My Notes.md` (a ref cannot hold a space). A path that is not valid
+  percent-encoding, or a file whose name holds the escape, is looked up as
+  written.
+- **`ref mv --prefix OLD NEW`** rewrites every ref under a moved directory,
+  whole path segments only; every rewritten ref is checked first.
+- **A `schema` key on every JSON document**: `mindtask.report.v1`,
+  `mindtask.task-list.v1`, `mindtask.concept-tree.v1`,
+  `mindtask.schedule.v1`. A new key keeps the number; a removed or changed
+  one bumps it.
+
+### Changed
+- `schedule --format json` gains `basis`, `estimated`, `unestimated`,
+  `critical_chains`, `critical_chains_truncated`, and `estimated` per row;
+  `critical` is false for every unestimated task and for every task of a
+  zero-length project. The text says `Critical chain(s):` instead of
+  `Critical path:`, with IDs.
+- Markdown `-d=short` is the description on one line cut at 80 characters,
+  no longer at the terminal or `wrap_width` width.
+- `validate` prints its findings on stdout, section by section; the summary
+  stays on stderr.
+- `--state`, `-d`/`--description`, `task state`, and `export`'s format,
+  diagram and `--by` are clap value enums: `--help` lists each value with
+  its meaning, and a bad value names the possible ones.
+- Library API (0.9.0 review I6, S7, A3, A4, A5): `export::render(project,
+  Format, Diagram)` takes the root typed per diagram and returns `Rendered
+  { text, notes }` or `ExportError`; `graph` returns `GraphError`;
+  `parse_due` returns `DueError` (the library no longer uses `anyhow`);
+  `report::ConceptTree` is the concept-tree document; `TaskId` and
+  `ConceptId` are `Ord`. `import::project_tree` is split along its phases.
+
+### Development
+- New tests: `markdown_parse` (pulldown-cmark, dev-dependency only),
+  `gantt_chart` (no bar for an unestimated task on either board fixture;
+  0.14.0 drew 120 and 33), `import_properties` (500 random graphs; the old
+  importer fails at seed 1), `validate_report`, `refs_files`. One
+  `clippy --fix` pass (I5). 416 tests; `just gate` passes on 1.89.
+
+## [0.15.0] - unreleased
+
+Safe writes, from the 0.14.0 review
 (`docs/REVIEW-0.14.0.md`). The first part was cut as 0.14.1 on a branch but
 not published; it ships here. File format unchanged.
 
@@ -567,7 +665,8 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.11.0...v0.12.0

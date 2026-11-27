@@ -127,7 +127,7 @@
       (
         table.cell(fill: f, str(t.id)),
         table.cell(fill: f, t.name),
-        table.cell(fill: f, days(t.duration)),
+        table.cell(fill: f, if t.at("estimated", default: true) { days(t.duration) } else { "-" }),
         table.cell(fill: f, days(t.earliest_start)),
         table.cell(fill: f, days(t.earliest_finish)),
         table.cell(fill: f, days(t.slack)),
@@ -136,9 +136,16 @@
   )
 
   *Project duration:* #days(sched.duration) days
-  #if sched.critical_path.len() > 0 [
-    \ *Critical path:* #sched.critical_path.map(id => names.at(str(id), default: str(id))).join(" → ")
+  #let chain_text(chain) = chain.map(id => names.at(str(id), default: str(id))).join(" → ")
+  #let chains = sched.at("critical_chains", default: (sched.critical_path,)).filter(c => c.len() > 0)
+  #if chains.len() == 1 [
+    \ *Critical chain:* #chain_text(chains.at(0))
+  ] else if chains.len() > 1 [
+    \ *Critical chains:*
+    #list(..chains.map(chain_text))
   ]
+  #let unestimated = sched.at("unestimated", default: 0)
+  \ #muted[Baseline: dependencies and durations only; task state, due dates and today's date are not used.#if unestimated > 0 [ #unestimated of #(unestimated + sched.at("estimated", default: 0)) tasks have no duration: they take no time here and are never critical.]]
 ]
 
 // One page per diagram, fit to the page: the tree grows downwards (rankdir LR
