@@ -131,7 +131,18 @@ The top-level `report` is the orientation view, so its task table follows the sh
 Due dates accept multiple formats:
 - Date only: `2025-03-15` (midnight in project timezone)
 - Datetime: `2025-03-15T14:00` (uses project timezone)
-- Full RFC 9557: `2025-03-15T14:00:00-04:00[America/New_York]`
+- An instant, with a UTC offset or `Z`: `2025-03-15T14:00-04:00`,
+  `2025-03-15T18:00Z` — converted to the project timezone, so it keeps naming
+  the same moment
+- With a time zone (RFC 9557): `2025-03-15T14:00[America/New_York]`, optionally
+  with the offset, `2025-03-15T14:00:00-04:00[America/New_York]`
+
+An unknown zone, or an offset the zone does not have at that time, is an
+error; nothing is guessed. A stored due date whose offset no longer matches its
+zone (the zone's rules changed, or the file was edited by hand) is read by its
+local time; `validate` lists it with the command that rewrites it, and the next
+change to the project rewrites it too. A file whose project timezone is unknown
+is refused by every command except `config timezone`, which repairs it.
 
 ### Descriptions
 
@@ -232,7 +243,7 @@ mindtask depend add <TASK_ID> <DEPENDS_ON_ID>
 mindtask depend rm <TASK_ID> <DEPENDS_ON_ID>
 ```
 
-Names are trimmed and must be non-empty with no control characters; `--duration` must be a finite number of days ≥ 0 (`0` marks a milestone). Invalid values are rejected before anything is written.
+Names are trimmed and must be non-empty with no control characters; `--duration` must be a number of days from 0 (a milestone) to 36500 (a hundred years). Invalid values are rejected before anything is written.
 
 Adding a dependency that would create a cycle is rejected. Removing a task automatically cleans up references from other tasks' dependency lists.
 

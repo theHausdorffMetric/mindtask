@@ -81,8 +81,12 @@ pub enum ProjectError {
     /// A name contained a control character (tab, newline, ...).
     #[error("name must not contain control characters (found {0:?})")]
     ControlCharInName(char),
-    /// A duration was not a finite, non-negative number of days.
-    #[error("duration must be a finite, non-negative number of days (got {0})")]
+    /// A duration was not a finite number of days between 0 and
+    /// [`MAX_DURATION_DAYS`](super::validate::MAX_DURATION_DAYS).
+    #[error(
+        "duration must be a number of days from 0 to {max} (got {0})",
+        max = super::validate::MAX_DURATION_DAYS
+    )]
     InvalidDuration(f64),
     /// A ref failed [`validate_ref`].
     #[error("invalid ref '{uri}': {reason}")]

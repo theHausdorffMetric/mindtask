@@ -534,24 +534,38 @@ fn find_project_file() -> Result<PathBuf> {
     }
 }
 
-/// Load the project, refusing a structurally invalid file — unless `checked`
-/// is false (`validate`, which reports the problems itself). Returns the
+/// How much of the project to check on load.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoadCheck {
+    /// Everything: the default for operational commands.
+    Full,
+    /// Everything but the project timezone: `config timezone`, so it can
+    /// repair a file whose only problem is an unknown zone.
+    Structure,
+    /// Nothing: `validate`, which reports the problems itself.
+    None,
+}
+
+/// Load the project, refusing a file that fails `check`. Returns the
 /// snapshot the save checks against.
-fn load_project(path: &Path, checked: bool) -> Result<(Project, Snapshot)> {
+fn load_project(path: &Path, check: LoadCheck) -> Result<(Project, Snapshot)> {
     let (proj, snapshot) = mindtask::store::json::load_with_snapshot(path)
         .with_context(|| format!("failed to load project from {}", path.display()))?;
     // Reject malformed on-disk files (duplicate IDs, dangling refs, cyclic tree)
     // before any command operates on them. Some of these would otherwise cause
     // incorrect results or hangs. `mindtask validate` reports the same errors.
-    if checked {
-        mindtask::graph::dag::validate_project(&proj).map_err(|e| {
-            anyhow::anyhow!(
-                "{} is invalid: {e}\n\
-                 Fix the file or run 'mindtask validate' for details.",
-                path.display()
-            )
-        })?;
-    }
+    let checked = match check {
+        LoadCheck::Full => mindtask::graph::dag::validate_project(&proj),
+        LoadCheck::Structure => mindtask::graph::dag::validate_structure(&proj),
+        LoadCheck::None => Ok(()),
+    };
+    checked.map_err(|e| {
+        anyhow::anyhow!(
+            "{} is invalid: {e}\n\
+             Fix the file or run 'mindtask validate' for details.",
+            path.display()
+        )
+    })?;
     Ok((proj, snapshot))
 }
 
@@ -630,13 +644,21 @@ fn dispatch() -> Result<()> {
     } else {
         None
     };
-    // `validate` loads without the structural check so it can report the
-    // problems itself.
-    let checked = !matches!(command, Command::Validate);
-    let (mut proj, snapshot) = load_project(&path, checked)?;
+    let check = match &command {
+        Command::Validate => LoadCheck::None,
+        Command::Config(ConfigCommand::Timezone { .. }) => LoadCheck::Structure,
+        _ => LoadCheck::Full,
+    };
+    let (mut proj, snapshot) = load_project(&path, check)?;
     let loaded = proj.clone();
     execute(command, &mut proj, &path, graph)?;
     if proj != loaded {
+        // Every mutation goes through the model's guards, so this never fires
+        // on a valid project; it keeps a bug from reaching the file.
+        mindtask::graph::dag::validate_project(&proj).map_err(|e| {
+            out::discard();
+            anyhow::anyhow!("internal error: refusing to save an invalid project: {e}")
+        })?;
         if lock.is_none() {
             lock = Some(take_lock(&path)?);
         }
@@ -666,7 +688,7 @@ fn execute(
             format,
         ),
         Command::Schedule { critical, format } => schedule::run(proj, critical, format),
-        Command::Validate => project::validate(proj, mindtask::refs::base_dir(path)),
+        Command::Validate => project::validate(proj, path),
         Command::Concept(cmd) => match cmd {
             ConceptCommand::Add {
                 name,

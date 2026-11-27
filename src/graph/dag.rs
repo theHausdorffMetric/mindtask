@@ -102,6 +102,16 @@ pub fn validate_dag(tasks: &[Task]) -> std::result::Result<(), String> {
 pub fn validate_project(
     project: &crate::model::project::Project,
 ) -> std::result::Result<(), String> {
+    validate_structure(project)?;
+    validate_timezone(project)
+}
+
+/// Everything [`validate_project`] checks except the project timezone: the
+/// check `config timezone` runs, so it can repair a file whose only problem
+/// is an unknown zone.
+pub fn validate_structure(
+    project: &crate::model::project::Project,
+) -> std::result::Result<(), String> {
     validate_unique_ids(project)?;
     crate::graph::tree::validate_tree(project)?;
     validate_dag(&project.tasks)?;
@@ -117,14 +127,21 @@ pub fn validate_project(
             }
         }
     }
+    Ok(())
+}
 
-    // Validate the project timezone (if set) names a real IANA zone. Normal CLI
-    // usage validates on init/config, but a hand-edited file can store garbage
-    // that would otherwise only fail later when formatting a due date.
+/// The project timezone, if set, names a real IANA zone. Normal CLI usage
+/// validates on init/config, but a hand-edited file can store garbage that
+/// would otherwise only fail later when formatting a due date.
+pub fn validate_timezone(
+    project: &crate::model::project::Project,
+) -> std::result::Result<(), String> {
     if let Some(tz) = &project.timezone
         && jiff::tz::TimeZone::get(tz).is_err()
     {
-        return Err(format!("invalid timezone '{tz}'"));
+        return Err(format!(
+            "invalid timezone '{tz}' (set a valid one with `mindtask config timezone <IANA>`)"
+        ));
     }
 
     Ok(())

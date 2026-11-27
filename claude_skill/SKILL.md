@@ -23,8 +23,8 @@ the previous file intact. One consequence: saving needs write permission on the
 a read-only directory instead of silently succeeding.
 
 Inputs are validated at the boundary: names are trimmed and must be non-empty
-with no control characters (tab, newline); `--duration` must be a finite number
-of days ≥ 0 (`0` is a milestone); refs must be well-formed URI references (see
+with no control characters (tab, newline); `--duration` must be a number of days
+from 0 (a milestone) to 36500; refs must be well-formed URI references (see
 [Refs](#refs-citations-to-pages)). Rejected values exit non-zero and leave the
 file untouched. A blank `--description ""` stores no description.
 
@@ -324,8 +324,16 @@ repository, the same is three commands: `report --format json` +
 
 Due dates accept these formats:
 
+- `2026-03-15` — date (midnight in the project timezone)
 - `2026-03-15T14:00` — naive datetime (uses project timezone)
+- `2026-03-15T14:00+01:00`, `2026-03-15T13:00Z` — an instant, converted to the
+  project timezone
 - `2026-03-15T14:00[America/New_York]` — datetime with IANA timezone
+
+An unknown zone or an offset that contradicts the zone is refused. If
+`validate` reports a stale due-date offset, run the repair command it prints;
+if every command reports an invalid project timezone, `mindtask config
+timezone <IANA>` repairs it.
 
 ## Data model
 

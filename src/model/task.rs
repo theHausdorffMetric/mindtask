@@ -68,7 +68,14 @@ pub struct Task {
     #[serde(default, alias = "status")]
     pub state: TaskState,
     /// Timezone-aware due date.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ///
+    /// Read leniently: a stored offset that no longer matches its
+    /// zone loads by its local time instead of failing the whole file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_due"
+    )]
     pub due: Option<Zoned>,
     /// Tasks that must complete before this one can start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -84,38 +91,99 @@ pub struct Task {
     pub refs: Vec<String>,
 }
 
+/// Read a stored due date, resolving an offset that contradicts its zone in
+/// favour of the zone: the local time is kept and the offset recomputed.
+///
+/// mindtask writes the offset the zone has at that moment, so a contradiction
+/// means the time-zone rules changed since (a country dropped daylight saving
+/// time) or the file was edited by hand. A strict read would refuse the whole
+/// file, leaving no command to repair it with; this one loads it, `validate`
+/// lists the dates whose offset was stale ([`stale_due_offset`]), and the
+/// next save writes the corrected offset.
+fn lenient_due<'de, D>(deserializer: D) -> std::result::Result<Option<Zoned>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(text) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    lenient_due_parser()
+        .parse_zoned(&text)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+fn lenient_due_parser() -> jiff::fmt::temporal::DateTimeParser {
+    jiff::fmt::temporal::DateTimeParser::new()
+        .offset_conflict(jiff::tz::OffsetConflict::AlwaysTimeZone)
+}
+
+/// When a stored due date `text` carries an offset its zone does not have at
+/// that time, the date as it is read instead (by its local time, the offset
+/// recomputed). `None`
+/// when the stored text is consistent, or not a due date at all.
+pub fn stale_due_offset(text: &str) -> Option<Zoned> {
+    if text.parse::<Zoned>().is_ok() {
+        return None;
+    }
+    lenient_due_parser().parse_zoned(text).ok()
+}
 /// Parse a due date string, falling back to the given default timezone
 /// if the input doesn't include one.
 ///
 /// Accepted formats:
-/// - Full RFC 9557: `2025-03-15T14:00:00-04:00[America/New_York]`
-/// - Datetime without timezone: `2025-03-15T14:00` (uses `default_tz`)
-/// - Date only: `2025-03-15` (midnight in `default_tz`)
+/// - With a time zone (RFC 9557): `2025-03-15T14:00[America/New_York]`, with
+///   or without the offset. The zone must exist, and an offset must be the one
+///   the zone has at that time — a contradiction is an error, never resolved
+///   by guessing.
+/// - An instant, with an offset or `Z`: `2025-03-15T14:00+05:00`,
+///   `2025-03-15T09:00Z`. Converted into `default_tz`, so it keeps meaning the
+///   same moment.
+/// - A local datetime: `2025-03-15T14:00` (in `default_tz`)
+/// - A date: `2025-03-15` (midnight in `default_tz`)
 pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned> {
-    // Try full Zoned parse first (has timezone annotation)
-    if let Ok(zoned) = input.parse::<Zoned>() {
-        return Ok(zoned);
+    let input = input.trim();
+    let invalid = || format!("invalid due date '{input}'");
+
+    // A zone annotation: the zone must exist and agree with any offset.
+    if input.contains('[') {
+        return input.parse::<Zoned>().with_context(invalid);
     }
 
     let tz = jiff::tz::TimeZone::get(default_tz)
         .with_context(|| format!("invalid timezone '{default_tz}'"))?;
 
-    // Try as civil datetime
+    // An offset or `Z` names an instant; show it in the project's zone.
+    if has_offset(input) {
+        return input
+            .parse::<jiff::Timestamp>()
+            .map(|ts| ts.to_zoned(tz))
+            .with_context(invalid);
+    }
+
     if let Ok(dt) = input.parse::<jiff::civil::DateTime>() {
         return dt
             .to_zoned(tz)
             .context("failed to convert datetime to zoned");
     }
-
-    // Try as civil date (midnight)
     if let Ok(date) = input.parse::<jiff::civil::Date>() {
         return date.to_zoned(tz).context("failed to convert date to zoned");
     }
 
     anyhow::bail!(
-        "invalid due date '{input}': expected format like \
-         2025-03-15, 2025-03-15T14:00, or 2025-03-15T14:00[America/New_York]"
+        "invalid due date '{input}': expected format like 2025-03-15, \
+         2025-03-15T14:00, 2025-03-15T14:00+01:00, 2025-03-15T13:00Z, or \
+         2025-03-15T14:00[America/New_York]"
     )
+}
+
+/// Whether the time part of `input` carries a UTC offset or `Z`. Without this
+/// check a local-datetime parse would accept `14:00+05:00` and silently drop
+/// the offset.
+fn has_offset(input: &str) -> bool {
+    input
+        .split_once(['T', 't', ' '])
+        .is_some_and(|(_, time)| time.contains(['+', '-', 'Z', 'z']))
 }
 
 #[cfg(test)]
@@ -221,6 +289,41 @@ mod tests {
     #[test]
     fn parse_due_invalid() {
         assert!(parse_due("not-a-date", "UTC").is_err());
+    }
+
+    #[test]
+    fn parse_due_offset_is_an_instant_shown_in_the_project_zone() {
+        let z = parse_due("2026-12-01T10:00+05:00", "Europe/Zurich").unwrap();
+        assert_eq!(z.to_string(), "2026-12-01T06:00:00+01:00[Europe/Zurich]");
+        let z = parse_due("2026-12-01T10:00Z", "Europe/Zurich").unwrap();
+        assert_eq!(z.to_string(), "2026-12-01T11:00:00+01:00[Europe/Zurich]");
+        let z = parse_due(" 2026-12-01T10:00-05 ", "UTC").unwrap();
+        assert_eq!(z.to_string(), "2026-12-01T15:00:00+00:00[UTC]");
+    }
+
+    #[test]
+    fn parse_due_refuses_unknown_zones_and_contradictions() {
+        for bad in [
+            "2026-12-01T10:00[Europe/Zurch]",
+            "2026-12-01T10:00+05:00[Europe/Zurich]",
+        ] {
+            let err = parse_due(bad, "Europe/Zurich").unwrap_err();
+            assert!(
+                format!("{err:#}").contains("invalid due date"),
+                "{bad}: {err:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_due_local_forms_stay_local() {
+        let z = parse_due("2026-12-01T10:00", "Europe/Zurich").unwrap();
+        assert_eq!(z.to_string(), "2026-12-01T10:00:00+01:00[Europe/Zurich]");
+        // A date has no time part, so its dashes are not an offset.
+        let z = parse_due("2026-12-01", "Europe/Zurich").unwrap();
+        assert_eq!(z.to_string(), "2026-12-01T00:00:00+01:00[Europe/Zurich]");
+        let z = parse_due("2026-12-01T10:00-05:00[America/New_York]", "UTC").unwrap();
+        assert_eq!(z.time_zone().iana_name(), Some("America/New_York"));
     }
 
     #[test]

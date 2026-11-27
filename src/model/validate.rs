@@ -38,15 +38,20 @@ pub fn blank_as_none(description: Option<String>) -> Option<String> {
     description.filter(|d| !d.trim().is_empty())
 }
 
+/// The longest task duration accepted, in days: a hundred years.
+pub const MAX_DURATION_DAYS: f64 = 36_500.0;
+
 /// Check a task duration in days.
 ///
 /// Must be finite and non-negative. `NaN` and the infinities are rejected
 /// because JSON has no representation for them; negative durations because
 /// the schedule has no meaning for a task that finishes before it starts.
+/// At most [`MAX_DURATION_DAYS`]: a larger value is a typo or a unit mix-up,
+/// and would push schedule offsets and chart dates out of any sensible range.
 /// Zero is allowed (a milestone) and `-0.0` is normalised to `0.0` so it
 /// never prints as `-0`.
 pub fn validate_duration(days: f64) -> Result<f64> {
-    if !days.is_finite() || days < 0.0 {
+    if !days.is_finite() || !(0.0..=MAX_DURATION_DAYS).contains(&days) {
         return Err(ProjectError::InvalidDuration(days));
     }
     Ok(if days == 0.0 { 0.0 } else { days })

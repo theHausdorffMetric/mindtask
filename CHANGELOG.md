@@ -19,6 +19,22 @@ not published; it ships here. File format unchanged.
   nothing changed. The sidecar takes the project file's mode and group and is
   never deleted; add it to `.gitignore`. Reads take no lock. Uses
   `std::fs::File::lock`; no new dependency.
+- **A due date with an offset is the instant it names** (F9).
+  `--due 2026-12-01T10:00+05:00` was stored as 10:00 in the project zone, five
+  hours off; it is now converted, to 06:00 in Zurich. `Z` is accepted. A
+  mistyped zone (`[Europe/Zurch]`) was silently replaced by the project zone,
+  and an offset that contradicts its zone (`+05:00[Europe/Zurich]`) was
+  accepted; both are now errors.
+- **A file with an unknown project timezone can be repaired** (F8): every
+  command refused it, `config timezone` included, so only a hand edit helped.
+  `config timezone <IANA>` now runs on such a file (it still refuses any other
+  problem), and the error names it.
+- **A stored due date whose offset no longer fits its zone no longer makes
+  the file unreadable** (F8), as happens when a zone's rules change. It is
+  read by its local time; `validate` lists each one (exit 3) with the command
+  that rewrites it, and the next change to the project rewrites it anyway.
+- **The project is validated before every save**, so a bug in a command can
+  never write an invalid file.
 - **Saving through a symlink keeps the link** (F4): the file it points to is
   updated, instead of the link being replaced by a regular file and the real
   file going stale. Writers through the link and through the real path share
@@ -68,6 +84,11 @@ not published; it ships here. File format unchanged.
 - **Exit status 3 when a check fails**: `validate` on a structural problem or
   a broken ref exits 3 (was 1). Runtime errors stay 1 and usage errors 2.
 - `Project` and `Task` implement `PartialEq`.
+- **Durations are capped at 36,500 days** (a hundred years; F14):
+  `--duration 1e9` is refused as a usage error.
+- Library: `parse_due` follows the rules above; `graph::dag::{validate_structure,
+  validate_timezone}` split out of `validate_project`;
+  `model::task::stale_due_offset`; `model::validate::MAX_DURATION_DAYS`.
 - Library: `store::lock` (`acquire`, `WriteLock`, `lock_path`),
   `store::json::{load_with_snapshot, save_if_unchanged, Snapshot}`, and the
   `StoreError` variants `Locked`, `LockError` and `Changed`.
