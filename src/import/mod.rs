@@ -9,17 +9,25 @@
 //! {"type":"edge","kind":"typed","from":"Parametric VaR","to":"Value-at-Risk","rel":"is-a","weight":2}
 //! ```
 //!
-//! Only `is-a` edges carry hierarchy; all other lines are ignored. The `is-a`
-//! slice is generally a DAG (multi-parent) and may contain LLM-asserted
-//! cycles; the projection makes it a strict tree:
+//! Only `is-a` edges carry hierarchy. A `node` line and an `is-a` edge must
+//! be well-formed — a missing or wrongly typed field, or a name the tree
+//! cannot hold, is an error naming the line. Other edges are ignored, and
+//! lines of an unknown `type` are skipped and counted (forward
+//! compatibility with newer emitters). Names are trimmed once, here, so a
+//! padded name matches its concept on the next run. The `is-a` slice is
+//! generally a DAG (multi-parent) and may contain LLM-asserted cycles; the
+//! projection makes it a strict tree:
 //!
 //! 1. **Multi-parent**: keep the highest-weight parent edge (ties: the
 //!    alphabetically first parent).
 //! 2. **Cycles**: drop the lowest-weight edge in each cycle (ties: the
-//!    alphabetically first child); that child becomes a root.
+//!    alphabetically first child); that child becomes a root. A self-loop is
+//!    a cycle of one.
 //! 3. **Roots**: concepts with no surviving parent group under an umbrella
 //!    concept named after their `category`'s top-level segment; concepts
-//!    without a category attach directly to the import target.
+//!    without a category attach directly to the import target. Umbrellas
+//!    have their own namespace: when a node carries the same name, the
+//!    umbrella is called `<segment> (category)`.
 //!
 //! **Merge semantics: hand curation wins.** Concepts are matched by name
 //! within the target subtree. Missing ones are added (parents before
@@ -35,6 +43,7 @@ use serde::Deserialize;
 
 use crate::model::id::ConceptId;
 use crate::model::project::{Project, ProjectError};
+use crate::model::validate::validate_name;
 
 /// Errors from parsing or applying an import.
 #[derive(Debug, thiserror::Error)]
@@ -42,40 +51,37 @@ pub enum ImportError {
     /// A line was not valid JSON.
     #[error("line {0}: invalid JSON: {1}")]
     BadLine(usize, serde_json::Error),
+    /// A line was JSON but not a record import can use.
+    #[error("line {line}: {reason}")]
+    BadRecord { line: usize, reason: String },
     /// Reading the input failed.
     #[error("read error: {0}")]
     Io(#[from] std::io::Error),
     /// The target concept does not exist.
     #[error("target concept {0} not found")]
     TargetNotFound(ConceptId),
-    /// A planned concept was refused by the project (e.g. an empty or
-    /// control-character node name).
+    /// A planned concept was refused by the project.
     #[error("cannot add concept {0:?}: {1}")]
     Concept(String, ProjectError),
 }
 
-/// One line of the JSONL stream. Unknown `type` values are skipped by the
-/// caller (forward compatibility), so this only models what import consumes.
+/// A `node` line: what import reads of it.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-enum Line {
-    Node {
-        id: String,
-        #[serde(default)]
-        docs: usize,
-        #[serde(default)]
-        category: Option<String>,
-    },
-    Edge {
-        #[serde(default)]
-        from: Option<String>,
-        #[serde(default)]
-        to: Option<String>,
-        #[serde(default)]
-        rel: Option<String>,
-        #[serde(default)]
-        weight: usize,
-    },
+struct NodeLine {
+    id: String,
+    #[serde(default)]
+    docs: usize,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+/// An `is-a` edge: what import reads of it.
+#[derive(Debug, Deserialize)]
+struct IsALine {
+    from: String,
+    to: String,
+    #[serde(default)]
+    weight: usize,
 }
 
 /// The parsed graph: nodes and the raw `is-a` edges (child → parent).
@@ -85,45 +91,60 @@ pub struct GraphInput {
     nodes: BTreeMap<String, (usize, Option<String>)>,
     /// (child, parent, weight) `is-a` assertions.
     is_a: Vec<(String, String, usize)>,
+    /// Lines of an unknown `type`.
+    skipped: usize,
 }
 
-/// Parse the JSONL stream. Lines whose `type` is unknown are ignored; edges
-/// other than typed `is-a` are ignored. Malformed JSON is an error.
+impl GraphInput {
+    /// How many lines had a `type` import does not know and were skipped.
+    pub fn skipped_lines(&self) -> usize {
+        self.skipped
+    }
+}
+
+/// Parse the JSONL stream; see the module docs for what is an error.
 pub fn parse_jsonl(reader: impl BufRead) -> Result<GraphInput, ImportError> {
     let mut input = GraphInput::default();
     for (i, line) in reader.lines().enumerate() {
+        let n = i + 1;
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        // Tolerate unknown line types (forward compatibility with new
-        // emitters); only genuinely malformed JSON is an error.
-        let parsed: Result<Line, _> = serde_json::from_str(&line);
-        match parsed {
-            Ok(Line::Node { id, docs, category }) => {
-                let top = category
+        let bad = |reason: String| ImportError::BadRecord { line: n, reason };
+        let value: serde_json::Value =
+            serde_json::from_str(&line).map_err(|e| ImportError::BadLine(n, e))?;
+        let name = |field: &str, raw: &str| {
+            validate_name(raw).map_err(|e| bad(format!("{field} {raw:?}: {e}")))
+        };
+        match value.get("type").and_then(serde_json::Value::as_str) {
+            Some("node") => {
+                let node = NodeLine::deserialize(&value).map_err(|e| bad(format!("node: {e}")))?;
+                let id = name("node id", &node.id)?;
+                let top = node
+                    .category
                     .as_deref()
                     .and_then(|c| c.split('/').next())
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
-                input.nodes.insert(id, (docs, top));
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| name("category", s))
+                    .transpose()?;
+                input.nodes.insert(id, (node.docs, top));
             }
-            Ok(Line::Edge {
-                from: Some(from),
-                to: Some(to),
-                rel: Some(rel),
-                weight,
-            }) if rel == "is-a" => {
-                input.is_a.push((from, to, weight));
+            Some("edge")
+                if value.get("rel").and_then(serde_json::Value::as_str) == Some("is-a") =>
+            {
+                let edge =
+                    IsALine::deserialize(&value).map_err(|e| bad(format!("is-a edge: {e}")))?;
+                input.is_a.push((
+                    name("from", &edge.from)?,
+                    name("to", &edge.to)?,
+                    edge.weight,
+                ));
             }
-            Ok(Line::Edge { .. }) => {} // other edge kinds/relations: ignored
-            Err(e) => {
-                // Distinguish "unknown type tag" (skip) from broken JSON (error).
-                if serde_json::from_str::<serde_json::Value>(&line).is_ok() {
-                    continue;
-                }
-                return Err(ImportError::BadLine(i + 1, e));
-            }
+            Some("edge") => {} // other relations carry no hierarchy
+            Some(_) => input.skipped += 1,
+            None => return Err(bad("no \"type\"".into())),
         }
     }
     Ok(input)
@@ -169,7 +190,11 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
     // 1. Multi-parent resolution: best edge per child (weight desc, parent asc).
     let mut best: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
     for (child, parent, weight) in &input.is_a {
-        if child == parent || !eligible(child) || !eligible(parent) {
+        if !eligible(child) || !eligible(parent) {
+            continue;
+        }
+        if child == parent {
+            proj.cycle_dropped.push((child.clone(), parent.clone()));
             continue;
         }
         match best.get(child.as_str()) {
@@ -237,14 +262,27 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
         in_tree.insert(p);
     }
     // Roots (no parent) group under a category umbrella when they have one.
-    let mut umbrellas: BTreeSet<String> = BTreeSet::new();
+    // An umbrella never takes a node's name: that node would become its own
+    // parent and drop out with everything under it.
+    let taken = |n: &str| input.nodes.contains_key(n) || in_tree.contains(n);
+    let umbrella_name = |segment: &str| {
+        let mut name = segment.to_string();
+        while taken(&name) {
+            name.push_str(" (category)");
+        }
+        name
+    };
+    let mut umbrellas: BTreeMap<String, String> = BTreeMap::new();
     let mut planned: BTreeMap<&str, PlannedConcept> = BTreeMap::new();
     for &name in &in_tree {
         let (docs, category) = node_info(name);
         let parent = match parent_of.get(name) {
             Some((p, _)) => Some(p.clone()),
-            None => category.inspect(|c| {
-                umbrellas.insert(c.clone());
+            None => category.map(|c| {
+                umbrellas
+                    .entry(c)
+                    .or_insert_with_key(|c| umbrella_name(c))
+                    .clone()
             }),
         };
         planned.insert(
@@ -260,7 +298,7 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
 
     // 4. Emit umbrellas first, then the forest parents-before-children (DFS
     // from roots, children in name order).
-    for u in &umbrellas {
+    for u in umbrellas.values() {
         proj.concepts.push(PlannedConcept {
             name: u.clone(),
             parent: None,
@@ -563,24 +601,113 @@ mod tests {
         ));
     }
 
+    fn line_error(s: &str) -> (usize, String) {
+        match parse_jsonl(Cursor::new(s)) {
+            Err(ImportError::BadRecord { line, reason }) => (line, reason),
+            other => panic!("expected a bad record, got {other:?}"),
+        }
+    }
+
     #[test]
-    fn apply_reports_a_refused_node_name_instead_of_panicking() {
-        // `add_concept` validates names since 0.11.0; an empty node id in the
-        // stream must surface as an error naming the node, not an `expect`.
-        let (mut proj, root) = project_with_target();
+    fn a_refused_node_name_is_an_error_naming_its_line() {
+        let (line, reason) = line_error(
+            "\n{\"type\":\"node\",\"id\":\"Parent\"}\n{\"type\":\"node\",\"id\":\"  \",\"docs\":3}\n",
+        );
+        assert_eq!(line, 3);
+        assert!(reason.contains("node id"), "{reason}");
+        let (line, reason) = line_error(r#"{"type":"node","id":"tab\there"}"#);
+        assert_eq!(line, 1);
+        assert!(reason.contains("control"), "{reason}");
+    }
+
+    #[test]
+    fn a_wrongly_typed_line_is_an_error_not_skipped() {
+        // 0.14.0 skipped these silently.
+        let (line, reason) = line_error(r#"{"type":"node","id":7}"#);
+        assert_eq!(line, 1);
+        assert!(reason.starts_with("node:"), "{reason}");
+        let (_, reason) = line_error(r#"{"type":"node","id":"A","docs":"3"}"#);
+        assert!(reason.starts_with("node:"), "{reason}");
+        let (_, reason) = line_error(r#"{"type":"edge","rel":"is-a","from":"A"}"#);
+        assert!(
+            reason.contains("is-a edge") && reason.contains("to"),
+            "{reason}"
+        );
+        let (_, reason) =
+            line_error(r#"{"type":"edge","rel":"is-a","from":"A","to":"B","weight":-1}"#);
+        assert!(reason.contains("is-a edge"), "{reason}");
+        let (_, reason) = line_error(r#"{"id":"A"}"#);
+        assert!(reason.contains("type"), "{reason}");
+        // Other relations and unknown types are not import's business.
         let g = parse(
-            r#"
-{"type":"node","id":"","docs":3,"category":"finance"}
-{"type":"node","id":"Parent","docs":9,"category":"finance"}
-{"type":"edge","kind":"typed","from":"","to":"Parent","rel":"is-a","weight":2}
-"#,
+            r#"{"type":"edge","rel":"uses","weight":"heavy"}
+{"type":"meta","v":1}
+{"type":"cluster","n":[1,2]}"#,
+        );
+        assert_eq!(g.skipped_lines(), 2);
+        assert!(g.is_a.is_empty());
+    }
+
+    #[test]
+    fn names_are_trimmed_once_so_a_rerun_adds_nothing() {
+        let g = parse(
+            r#"{"type":"node","id":"  Child ","category":" finance "}
+{"type":"node","id":"Parent  "}
+{"type":"edge","rel":"is-a","from":" Child","to":"Parent ","weight":1}"#,
         );
         let plan = project_tree(&g, 1);
-        assert!(plan.concepts.iter().any(|c| c.name.is_empty()), "{plan:?}");
-        let err = apply(&mut proj, root, &plan, false).unwrap_err();
-        assert!(
-            matches!(&err, ImportError::Concept(name, ProjectError::EmptyName) if name.is_empty()),
-            "{err}"
+        let names: Vec<&str> = plan.concepts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Parent", "Child"]);
+        let (mut proj, root) = project_with_target();
+        assert_eq!(apply(&mut proj, root, &plan, false).unwrap().added.len(), 2);
+        let again = apply(&mut proj, root, &plan, false).unwrap();
+        assert!(again.added.is_empty(), "{again:?}");
+        assert_eq!(proj.concepts.len(), 3);
+    }
+
+    #[test]
+    fn a_node_named_like_an_umbrella_keeps_its_component() {
+        // 0.14.0: "finance" became its own parent and dropped out with its
+        // whole subtree.
+        let g = parse(
+            r#"{"type":"node","id":"finance","docs":4,"category":"finance"}
+{"type":"node","id":"Risk","docs":2,"category":"finance/risk"}
+{"type":"node","id":"VaR","docs":2,"category":"finance/risk"}
+{"type":"edge","rel":"is-a","from":"Risk","to":"finance","weight":1}
+{"type":"edge","rel":"is-a","from":"VaR","to":"Risk","weight":1}"#,
         );
+        let plan = project_tree(&g, 1);
+        let names: Vec<(&str, Option<&str>)> = plan
+            .concepts
+            .iter()
+            .map(|c| (c.name.as_str(), c.parent.as_deref()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("finance (category)", None),
+                ("finance", Some("finance (category)")),
+                ("Risk", Some("finance")),
+                ("VaR", Some("Risk")),
+            ]
+        );
+        let (mut proj, root) = project_with_target();
+        apply(&mut proj, root, &plan, false).unwrap();
+        assert!(crate::graph::tree::validate_tree(&proj).is_ok());
+        assert_eq!(proj.concepts.len(), 5);
+        assert!(
+            apply(&mut proj, root, &plan, false)
+                .unwrap()
+                .added
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_self_loop_is_reported_as_a_dropped_cycle() {
+        let g = parse(r#"{"type":"edge","rel":"is-a","from":"A","to":"A","weight":1}"#);
+        let p = project_tree(&g, 1);
+        assert_eq!(p.cycle_dropped, [("A".to_string(), "A".to_string())]);
+        assert!(p.concepts.is_empty());
     }
 }

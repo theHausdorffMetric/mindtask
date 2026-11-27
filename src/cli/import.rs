@@ -40,6 +40,12 @@ pub fn run(
     dry_run: bool,
 ) -> Result<()> {
     let projection = project_tree(graph, min_docs);
+    if graph.skipped_lines() > 0 {
+        say!(
+            "skipped {} line(s) of a type import does not read",
+            graph.skipped_lines()
+        );
+    }
     print_projection(&projection);
 
     if projection.concepts.is_empty() {
