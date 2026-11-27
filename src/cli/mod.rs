@@ -149,9 +149,14 @@ enum Command {
         #[arg(long, value_enum, default_value_t)]
         format: OutputFormat,
     },
-    /// Validate the project file: tree, DAG, cross-references, and that every
-    /// relative ref points at an existing file
-    Validate,
+    /// Validate the project file and report every problem: tree, DAG,
+    /// cross-references, stored values, and that every relative ref points
+    /// at an existing file
+    Validate {
+        /// Skip the ref check (no filesystem access)
+        #[arg(long)]
+        no_refs: bool,
+    },
     /// Import a typed concept-graph JSONL (e.g. pdfdex `graph --format jsonl`):
     /// project its is-a slice onto a strict tree under a target concept
     Import {
@@ -191,7 +196,7 @@ impl Command {
             | Command::Skill(_)
             | Command::Report { .. }
             | Command::Schedule { .. }
-            | Command::Validate
+            | Command::Validate { .. }
             | Command::Search { .. }
             | Command::Export { .. } => false,
             Command::Concept(cmd) => !matches!(
@@ -686,7 +691,7 @@ fn dispatch() -> Result<()> {
         None
     };
     let check = match &command {
-        Command::Validate => LoadCheck::None,
+        Command::Validate { .. } => LoadCheck::None,
         Command::Config(ConfigCommand::Timezone { .. }) => LoadCheck::Structure,
         _ => LoadCheck::Full,
     };
@@ -731,7 +736,7 @@ fn execute(
             format,
         ),
         Command::Schedule { critical, format } => schedule::run(proj, critical, format),
-        Command::Validate => project::validate(proj, path),
+        Command::Validate { no_refs } => project::validate(proj, path, no_refs),
         Command::Concept(cmd) => match cmd {
             ConceptCommand::Add {
                 name,

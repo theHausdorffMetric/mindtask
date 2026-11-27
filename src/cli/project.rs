@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use mindtask::graph::dag::validate_project;
+use mindtask::graph::check::{Kind, Problem, check_project};
 use mindtask::model::project::Project;
 use mindtask::model::task::stale_due_offset;
 use mindtask::refs;
@@ -39,24 +39,49 @@ pub fn init(target: Option<&Path>, timezone: String) -> Result<()> {
     Ok(())
 }
 
-/// Structural validation, then the stored due dates and the ref check against
-/// the project file's directory. A broken ref or a stale due-date offset fails
-/// validation (exit 3) but is reported apart from structural errors, and never
-/// stops an operational command (only `validate` runs these checks).
-pub fn validate(project: &Project, path: &Path) -> Result<()> {
-    if let Err(msg) = validate_project(project) {
-        anyhow::bail!(CheckFailed(format!("Validation failed: {msg}")));
-    }
-
+/// Every problem in the project, then the stored due dates and (unless
+/// `no_refs`) the ref check against the project file's directory. Any
+/// finding fails validation (exit 3); each section lists all of its
+/// findings with the ID they concern.
+pub fn validate(project: &Project, path: &Path, no_refs: bool) -> Result<()> {
+    let found = check_project(project);
+    let (structure, values): (Vec<&Problem>, Vec<&Problem>) =
+        found.iter().partition(|p| p.kind == Kind::Structure);
     let stale = stale_due_offsets(path);
-    let broken = refs::check(project, refs::base_dir(path));
-    if broken.is_empty() && stale.is_empty() {
-        say!("Project is valid.");
+    let broken = if no_refs {
+        Vec::new()
+    } else {
+        refs::check(project, refs::base_dir(path))
+    };
+    let unchecked = if no_refs { " (refs not checked)" } else { "" };
+    if found.is_empty() && broken.is_empty() && stale.is_empty() {
+        say!("Project is valid{unchecked}.");
         return Ok(());
     }
 
-    say!("Structure is valid.");
     let mut problems = Vec::new();
+    if structure.is_empty() {
+        say!("Structure is valid.");
+    } else {
+        say!(
+            "{} structural problem(s) — commands refuse the file until they are fixed:",
+            structure.len()
+        );
+        for p in &structure {
+            say!("  {p}");
+        }
+        problems.push(format!("{} structural problem(s)", structure.len()));
+    }
+    if !values.is_empty() {
+        say!(
+            "{} stored value(s) the commands would refuse as input:",
+            values.len()
+        );
+        for p in &values {
+            say!("  {p}");
+        }
+        problems.push(format!("{} value(s) to correct", values.len()));
+    }
     if !stale.is_empty() {
         say!(
             "{} due date(s) with an offset their zone does not have at that time \
@@ -89,7 +114,7 @@ pub fn validate(project: &Project, path: &Path) -> Result<()> {
         problems.push(format!("{} broken ref(s)", broken.len()));
     }
     anyhow::bail!(CheckFailed(format!(
-        "Validation failed: {}",
+        "Validation failed: {}{unchecked}",
         problems.join(", ")
     )));
 }

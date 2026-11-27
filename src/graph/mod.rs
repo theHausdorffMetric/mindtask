@@ -4,6 +4,7 @@
 //! [`dag`] handles task dependency cycle detection, topological ordering,
 //! and full project validation.
 
+pub mod check;
 pub mod dag;
 pub mod schedule;
 pub mod tree;

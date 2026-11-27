@@ -71,10 +71,10 @@ fn validate_reports_duplicate_concept_id() {
     let dir = project_dir(DUP_CONCEPT);
     let out = run(dir.path(), &["validate"]);
     assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stderr.contains("duplicate concept ID 1"),
-        "stderr: {stderr}"
+        stdout.contains("concept 1: duplicate concept ID (2 concepts share it)"),
+        "stdout: {stdout}"
     );
 }
 
@@ -354,10 +354,10 @@ fn invalid_timezone_is_rejected() {
     // validate reports it...
     let out = run(dir.path(), &["validate"]);
     assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stderr.contains("invalid timezone 'Bogus/Zone'"),
-        "stderr: {stderr}"
+        stdout.contains("project: invalid timezone 'Bogus/Zone'"),
+        "stdout: {stdout}"
     );
 
     // ...and the load-time guard blocks operational commands too.
