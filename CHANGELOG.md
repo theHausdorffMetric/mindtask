@@ -11,6 +11,18 @@ Work towards 0.15.0 (safe writes), from the 0.14.0 review
 not published; it ships here. File format unchanged.
 
 ### Fixed
+- **Concurrent writers no longer lose updates** (F1). Every write command
+  takes an advisory lock on a sidecar file, `<project file>.lock`, from before
+  its load until after its save, so overlapping writes queue: 50 parallel
+  `task add` calls now leave 50 tasks with 50 distinct IDs (0.14.0 kept about
+  10). A writer waits up to 5 s (`MINDTASK_LOCK_WAIT_MS`), then exits 1 with
+  nothing changed. The sidecar takes the project file's mode and group and is
+  never deleted; add it to `.gitignore`. Reads take no lock. Uses
+  `std::fs::File::lock`; no new dependency.
+- **A save refuses to overwrite a change it did not see** (F1). The file is
+  read again just before the rename; if a writer that does not lock (an older
+  mindtask, an editor, `git checkout`) changed it since the load, the save is
+  refused with exit 1 and the other change is kept.
 - **A newer file asks for an upgrade** (F6). `version` is now read before the
   strict parse, so a file from a newer format that adds fields is answered
   with "upgrade mindtask" instead of an `unknown field` parse error. Shipped
@@ -47,6 +59,9 @@ not published; it ships here. File format unchanged.
 - **Exit status 3 when a check fails**: `validate` on a structural problem or
   a broken ref exits 3 (was 1). Runtime errors stay 1 and usage errors 2.
 - `Project` and `Task` implement `PartialEq`.
+- Library: `store::lock` (`acquire`, `WriteLock`, `lock_path`),
+  `store::json::{load_with_snapshot, save_if_unchanged, Snapshot}`, and the
+  `StoreError` variants `Locked`, `LockError` and `Changed`.
 - **Minimum supported Rust version is 1.89**, down from an untested 1.98, and
   now tested (`just test-msrv`, and in CI).
 

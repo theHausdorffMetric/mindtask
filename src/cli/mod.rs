@@ -16,13 +16,17 @@ mod state_filter;
 mod task;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use mindtask::model::id::{ConceptId, TaskId};
+use mindtask::model::project::Project;
 use mindtask::model::reference::RefOwner;
 use mindtask::model::task::TaskState;
+use mindtask::store::json::Snapshot;
+use mindtask::store::lock::WriteLock;
 
 use format::OutputFormat;
 use render::DescMode;
@@ -162,6 +166,38 @@ enum Command {
     /// Manage project configuration
     #[command(subcommand)]
     Config(ConfigCommand),
+}
+
+impl Command {
+    /// Whether the command may change the project, and so takes the write lock
+    /// before loading. Conservative: dry runs and `config` getters count too.
+    /// A command classed as read-only that changes the project anyway is still
+    /// saved safely — it takes the lock at save time — so a wrong entry here
+    /// costs only the lock's protection for its load-to-save window.
+    fn may_write(&self) -> bool {
+        match self {
+            Command::Init { .. }
+            | Command::Report { .. }
+            | Command::Schedule { .. }
+            | Command::Validate
+            | Command::Search { .. }
+            | Command::Export { .. } => false,
+            Command::Concept(cmd) => !matches!(
+                cmd,
+                ConceptCommand::Ls
+                    | ConceptCommand::Tree { .. }
+                    | ConceptCommand::Show { .. }
+                    | ConceptCommand::Report { .. }
+            ),
+            Command::Task(cmd) => !matches!(cmd, TaskCommand::Ls { .. } | TaskCommand::Show { .. }),
+            Command::Ref(cmd) => !matches!(cmd, RefCommand::Ls { .. }),
+            Command::Depend(_)
+            | Command::Link { .. }
+            | Command::Unlink { .. }
+            | Command::Import { .. }
+            | Command::Config(_) => true,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -498,28 +534,47 @@ fn find_project_file() -> Result<PathBuf> {
     }
 }
 
-fn load_project(path: &Path) -> Result<mindtask::model::project::Project> {
-    let proj = mindtask::store::json::load(path)
+/// Load the project, refusing a structurally invalid file — unless `checked`
+/// is false (`validate`, which reports the problems itself). Returns the
+/// snapshot the save checks against.
+fn load_project(path: &Path, checked: bool) -> Result<(Project, Snapshot)> {
+    let (proj, snapshot) = mindtask::store::json::load_with_snapshot(path)
         .with_context(|| format!("failed to load project from {}", path.display()))?;
     // Reject malformed on-disk files (duplicate IDs, dangling refs, cyclic tree)
     // before any command operates on them. Some of these would otherwise cause
     // incorrect results or hangs. `mindtask validate` reports the same errors.
-    mindtask::graph::dag::validate_project(&proj).map_err(|e| {
-        anyhow::anyhow!(
-            "{} is invalid: {e}\n\
-             Fix the file or run 'mindtask validate' for details.",
-            path.display()
-        )
-    })?;
-    Ok(proj)
+    if checked {
+        mindtask::graph::dag::validate_project(&proj).map_err(|e| {
+            anyhow::anyhow!(
+                "{} is invalid: {e}\n\
+                 Fix the file or run 'mindtask validate' for details.",
+                path.display()
+            )
+        })?;
+    }
+    Ok((proj, snapshot))
 }
 
-fn save_project(path: &Path, project: &mindtask::model::project::Project) -> Result<()> {
-    mindtask::store::json::save(path, project)
+/// Save, unless another writer changed the file since `snapshot` was taken.
+fn save_project(path: &Path, project: &Project, snapshot: &Snapshot) -> Result<()> {
+    mindtask::store::json::save_if_unchanged(path, project, snapshot)
         .with_context(|| format!("failed to save project to {}", path.display()))
         // The buffered "Added …" / "Updated …" lines describe a change that
         // did not persist; only the error is printed.
         .inspect_err(|_| out::discard())
+}
+
+/// How long a write command waits for another writer's lock: 5 s, or
+/// `MINDTASK_LOCK_WAIT_MS`.
+fn lock_wait() -> Duration {
+    std::env::var("MINDTASK_LOCK_WAIT_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(Duration::from_secs(5), Duration::from_millis)
+}
+
+fn take_lock(path: &Path) -> Result<WriteLock> {
+    Ok(mindtask::store::lock::acquire(path, lock_wait())?)
 }
 
 /// A check command found problems: `validate` on an invalid project or a
@@ -568,19 +623,26 @@ fn dispatch() -> Result<()> {
         Command::Import { input, .. } => Some(import::read_input(input)?),
         _ => None,
     };
-    let mut proj = if matches!(command, Command::Validate) {
-        // Without the validating wrapper, so `validate` can produce its own
-        // diagnostic instead of being blocked by load_project's check.
-        mindtask::store::json::load(&path)
-            .with_context(|| format!("failed to load project from {}", path.display()))?
+    // A writer holds the lock from before its load until after its save, so
+    // concurrent writers queue instead of overwriting each other.
+    let mut lock = if command.may_write() {
+        Some(take_lock(&path)?)
     } else {
-        load_project(&path)?
+        None
     };
+    // `validate` loads without the structural check so it can report the
+    // problems itself.
+    let checked = !matches!(command, Command::Validate);
+    let (mut proj, snapshot) = load_project(&path, checked)?;
     let loaded = proj.clone();
     execute(command, &mut proj, &path, graph)?;
     if proj != loaded {
-        save_project(&path, &proj)?;
+        if lock.is_none() {
+            lock = Some(take_lock(&path)?);
+        }
+        save_project(&path, &proj, &snapshot)?;
     }
+    drop(lock);
     Ok(())
 }
 

@@ -44,6 +44,35 @@ pub enum StoreError {
         /// [`FORMAT_VERSION`] of this build.
         supported: u32,
     },
+    /// Another writer holds the project's write lock and did not release it
+    /// within the wait (see [`lock`](super::lock)).
+    #[error(
+        "another mindtask command is writing {path} (waited {} s); nothing was \
+         changed — run the command again",
+        waited.as_secs_f32()
+    )]
+    Locked {
+        /// The project file.
+        path: String,
+        /// How long this command waited.
+        waited: std::time::Duration,
+    },
+    /// The sidecar lock file could not be opened or locked.
+    #[error("cannot take the write lock {path}: {source}")]
+    LockError {
+        /// The sidecar lock file.
+        path: String,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
+    /// The file changed between this command's load and its save — a writer
+    /// that does not take the lock (an older mindtask, an editor, `git`).
+    /// Saving would have overwritten that change, so nothing was saved.
+    #[error(
+        "{0} changed since this command read it (another writer, an editor, \
+         or git); nothing was saved — run the command again"
+    )]
+    Changed(String),
 }
 
 /// Convenience alias for store results.
@@ -56,6 +85,19 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 /// An older file loads as-is and is marked with the current version, so the
 /// next save records that a current binary has written it.
 pub fn load(path: &Path) -> Result<Project> {
+    load_with_snapshot(path).map(|(project, _)| project)
+}
+
+/// The contents of a project file as a command loaded it, so its save can
+/// tell whether anyone else wrote the file in between (see
+/// [`save_if_unchanged`]).
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    contents: String,
+}
+
+/// [`load`], also returning the [`Snapshot`] the project was parsed from.
+pub fn load_with_snapshot(path: &Path) -> Result<(Project, Snapshot)> {
     if !path.exists() {
         return Err(StoreError::NotFound(path.display().to_string()));
     }
@@ -64,7 +106,25 @@ pub fn load(path: &Path) -> Result<Project> {
     let mut project: Project = serde_json::from_str(&contents)?;
     project.version = FORMAT_VERSION;
     project.recompute_next_ids();
-    Ok(project)
+    Ok((project, Snapshot { contents }))
+}
+
+/// [`save`], unless the file no longer holds what `snapshot` recorded.
+///
+/// The write lock keeps mindtask writers apart, but not a writer that does not
+/// take it: an older mindtask, an editor, a `git checkout`. Their change would
+/// be silently overwritten by this save, so the file is read once more and the
+/// save refused with [`StoreError::Changed`] when it differs. The remaining
+/// window — between this check and the rename — is a few microseconds.
+pub fn save_if_unchanged(path: &Path, project: &Project, snapshot: &Snapshot) -> Result<()> {
+    match std::fs::read_to_string(path) {
+        Ok(now) if now == snapshot.contents => save(path, project),
+        Ok(_) => Err(StoreError::Changed(path.display().to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(StoreError::Changed(path.display().to_string()))
+        }
+        Err(e) => Err(StoreError::ReadError(e)),
+    }
 }
 
 /// Refuse a file whose `version` is newer than [`FORMAT_VERSION`], before the
@@ -240,6 +300,34 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn save_if_unchanged_refuses_when_someone_else_wrote() {
+        let file = NamedTempFile::new().unwrap();
+        save(file.path(), &Project::new()).unwrap();
+        let (mut project, snapshot) = load_with_snapshot(file.path()).unwrap();
+        project.add_task("Mine".into(), None, None, None).unwrap();
+
+        // Another writer that does not lock (an editor, an older binary).
+        let mut theirs = load(file.path()).unwrap();
+        theirs.add_task("Theirs".into(), None, None, None).unwrap();
+        save(file.path(), &theirs).unwrap();
+
+        match save_if_unchanged(file.path(), &project, &snapshot) {
+            Err(e @ StoreError::Changed(_)) => {
+                assert!(e.to_string().contains("nothing was saved"), "{e}");
+            }
+            other => panic!("expected Changed, got {other:?}"),
+        }
+        let kept = load(file.path()).unwrap();
+        assert_eq!(kept.tasks[0].name, "Theirs", "their change survives");
+
+        // Unchanged since the load: the save goes through.
+        let (mut project, snapshot) = load_with_snapshot(file.path()).unwrap();
+        project.add_task("Mine".into(), None, None, None).unwrap();
+        save_if_unchanged(file.path(), &project, &snapshot).unwrap();
+        assert_eq!(load(file.path()).unwrap().tasks.len(), 2);
     }
 
     #[test]

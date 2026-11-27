@@ -403,17 +403,33 @@ Tasks are identified in the output by their ID (`t<id>`), with the name used
 only as a display label — so two tasks sharing a name stay distinct in the
 generated chart.
 
+## Concurrent writers
+
+Parallel agents, an agent and a person, two shells: write commands may
+overlap. Each one takes an advisory lock before it loads the project and
+holds it until its save has replaced the file, so writers queue instead of
+overwriting each other, and every new ID is handed out once. A writer waits
+up to 5 seconds for the lock (`MINDTASK_LOCK_WAIT_MS` changes that), then
+gives up with exit status 1 and nothing changed. Reads take no lock and never
+wait: a save replaces the file in one rename, so a reader always sees one
+whole version.
+
+The lock is a sidecar file next to the project file, `.mindtask.json.lock`
+(`<file>.lock` under `-f`), created with the project file's mode and group and
+never deleted. Add it to `.gitignore`.
+
+Writers that do not take the lock — mindtask 0.14 and older, an editor, a
+`git checkout` — are caught at save time: if the file no longer holds what the
+command loaded, the save is refused (exit status 1, "changed since this
+command read it") and the other change is kept. Run the command again. Upgrade
+every machine that writes a shared project file, since an older binary can
+still overwrite a newer one's change.
+
 ## Limits
 
-These hold for 0.14.x; the plan to lift the first three is in
+These hold for 0.15.x; the plan to lift them is in
 [`docs/REVIEW-0.14.0.md`](https://github.com/theHausdorffMetric/mindtask/blob/master/docs/REVIEW-0.14.0.md).
 
-- **One writer at a time.** There is no lock and no check that the file
-  changed since it was loaded. Write commands that overlap — parallel agents,
-  an agent and a person, two shells — silently keep only one change, can hand
-  out the same new ID twice, and all exit 0. Run writes one after another;
-  reads may overlap freely. `import -` reads all of its input before it loads
-  the project, so a slow producer does not widen the window.
 - **IDs are not stable.** A new ID is the highest existing one plus one, so
   removing the highest-numbered task or concept lets its ID come back on the
   next `add`. `concept normalize` renumbers almost every concept and prints

@@ -36,14 +36,14 @@ data silently dropped. Older (version 1) files load unchanged and are marked
 so upgrade every machine that writes a shared project file before the first
 `ref add`.
 
-## Limits to respect (0.14.x)
+## Limits to respect (0.15.x)
 
-- **Never run two mindtask writes at the same time.** There is no write
-  lock: each write command loads the whole file, changes it, and saves it.
-  Overlapping writes silently lose all but one change, can hand out the same
-  new ID twice, and still all exit 0. Run write commands one after another —
-  not in parallel tool calls, not in the background, not from two agents on
-  one checkout. Reads may run in parallel.
+- **Parallel writes queue on a lock** (since 0.15.0): each write command
+  locks `<project file>.lock` from load to save, so overlapping writes all land
+  and get distinct IDs. A write that waited 5 s for the lock, or found the file
+  changed by a writer that does not lock (mindtask 0.14 or older, an editor,
+  git), exits 1 with "run the command again" and changes nothing — rerun it.
+  If `mindtask --version` is older than 0.15, run writes one at a time.
 - **IDs are not stable.** A new ID is the highest existing one plus one, so
   removing the highest-numbered task or concept makes its ID come back for the
   next `add`. Do not cite a removed ID anywhere.

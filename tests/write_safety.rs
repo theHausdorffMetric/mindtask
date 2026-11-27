@@ -92,7 +92,10 @@ fn a_listing_into_a_closed_pipe_ends_quietly() {
 #[test]
 fn a_failed_save_does_not_print_success() {
     let dir = project();
-    // A directory where the temp file would go makes the save fail.
+    // One write first creates the lock sidecar, so the failure below is the
+    // save's, not the lock's.
+    ok(dir.path(), &["task", "add", "First"]);
+    // A read-only directory, where the temp file would go, makes the save fail.
     let mut perms = std::fs::metadata(dir.path()).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o500);
     std::fs::set_permissions(dir.path(), perms.clone()).unwrap();
