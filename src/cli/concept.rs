@@ -37,9 +37,9 @@ pub fn add(
     // Echo the stored name: the model trims it.
     let concept = project.get_concept(id).expect("concept was just added");
     if concept.refs.is_empty() {
-        println!("Added concept {id} \"{}\"", concept.name);
+        say!("Added concept {id} \"{}\"", concept.name);
     } else {
-        println!(
+        say!(
             "Added concept {id} \"{}\" (refs: {})",
             concept.name,
             concept.refs.join(", ")
@@ -56,7 +56,7 @@ pub fn remove(project: &mut Project, id: ConceptId) -> Result<()> {
     project
         .remove_concept(id)
         .context("failed to remove concept")?;
-    println!("Removed concept {} \"{}\"", id, name);
+    say!("Removed concept {} \"{}\"", id, name);
     Ok(())
 }
 
@@ -82,7 +82,7 @@ pub fn edit(
     project
         .edit_concept(id, name, desc)
         .context("failed to edit concept")?;
-    println!("Updated concept {}", id);
+    say!("Updated concept {}", id);
     Ok(())
 }
 
@@ -100,14 +100,14 @@ pub fn mv(
         project
             .move_concept_positioned(id, Placement::Before(sib))
             .context("failed to move concept")?;
-        println!("Moved concept {id} before {sib}");
+        say!("Moved concept {id} before {sib}");
         return Ok(());
     }
     if let Some(sib) = after {
         project
             .move_concept_positioned(id, Placement::After(sib))
             .context("failed to move concept")?;
-        println!("Moved concept {id} after {sib}");
+        say!("Moved concept {id} after {sib}");
         return Ok(());
     }
 
@@ -128,8 +128,8 @@ pub fn mv(
         .context("failed to move concept")?;
 
     match new_parent {
-        Some(pid) => println!("Moved concept {} under {}", id, pid),
-        None => println!("Moved concept {} to root", id),
+        Some(pid) => say!("Moved concept {} under {}", id, pid),
+        None => say!("Moved concept {} to root", id),
     }
     Ok(())
 }
@@ -149,16 +149,16 @@ pub fn normalize(project: &mut Project, dry_run: bool) -> Result<()> {
         let mut trial = project.clone();
         trial.apply_normalization(&plan);
         if trial.concepts == project.concepts {
-            println!("Already normalized; nothing to do.");
+            say!("Already normalized; nothing to do.");
             return Ok(());
         }
-        println!("Planned renumbering (dry run — no changes written):");
+        say!("Planned renumbering (dry run — no changes written):");
         for (old, new) in plan.pairs.iter().filter(|(o, n)| o != n) {
             let name = project
                 .get_concept(*old)
                 .map(|c| c.name.as_str())
                 .unwrap_or("???");
-            println!("  {old} -> {new}  {name}");
+            say!("  {old} -> {new}  {name}");
         }
         return Ok(());
     }
@@ -166,9 +166,9 @@ pub fn normalize(project: &mut Project, dry_run: bool) -> Result<()> {
     let before = project.concepts.clone();
     project.apply_normalization(&plan);
     if project.concepts == before {
-        println!("Already normalized; nothing to do.");
+        say!("Already normalized; nothing to do.");
     } else {
-        println!(
+        say!(
             "Normalized {} concept(s) into tree order.",
             project.concepts.len()
         );
@@ -178,7 +178,7 @@ pub fn normalize(project: &mut Project, dry_run: bool) -> Result<()> {
 
 pub fn list(project: &Project) {
     if project.concepts.is_empty() {
-        println!("No concepts.");
+        say!("No concepts.");
         return;
     }
 
@@ -199,7 +199,7 @@ pub fn list(project: &Project) {
             vec![concept.id.to_string(), concept.name.clone(), parent]
         })
         .collect();
-    println!(
+    say!(
         "{}",
         render_table(
             &["ID", "NAME", "PARENT"],
@@ -215,10 +215,10 @@ pub fn show(project: &Project, id: ConceptId) -> Result<()> {
         .get_concept(id)
         .ok_or_else(|| anyhow::anyhow!("concept {} not found", id))?;
 
-    println!("ID:          {}", concept.id);
-    println!("Name:        {}", concept.name);
+    say!("ID:          {}", concept.id);
+    say!("Name:        {}", concept.name);
     if let Some(desc) = &concept.description {
-        println!("Description: {}", desc);
+        say!("Description: {}", desc);
     }
     match concept.parent {
         Some(pid) => {
@@ -226,9 +226,9 @@ pub fn show(project: &Project, id: ConceptId) -> Result<()> {
                 .get_concept(pid)
                 .map(|c| c.name.as_str())
                 .unwrap_or("???");
-            println!("Parent:      {} {{{}}}", parent_name, pid);
+            say!("Parent:      {} {{{}}}", parent_name, pid);
         }
-        None => println!("Parent:      (root)"),
+        None => say!("Parent:      (root)"),
     }
 
     let children = project.children_of(id);
@@ -237,7 +237,7 @@ pub fn show(project: &Project, id: ConceptId) -> Result<()> {
             .iter()
             .map(|c| format!("{} {{{}}}", c.name, c.id))
             .collect();
-        println!("Children:    {}", child_strs.join(", "));
+        say!("Children:    {}", child_strs.join(", "));
     }
 
     let linked_tasks: Vec<_> = project
@@ -250,7 +250,7 @@ pub fn show(project: &Project, id: ConceptId) -> Result<()> {
             .iter()
             .map(|t| format!("{} {{{}}}", t.name, t.id))
             .collect();
-        println!("Tasks:       {}", task_strs.join(", "));
+        say!("Tasks:       {}", task_strs.join(", "));
     }
 
     print_refs(&concept.refs);
@@ -277,7 +277,7 @@ pub fn tree(
         OutputFormat::Json => print_json(&serde_json::json!({ "concepts": nodes })),
         OutputFormat::Md => {
             let width = resolve_wrap_width(project);
-            print!(
+            say_raw!(
                 "{}",
                 super::markdown::concept_tree(&nodes, show_desc, width)
             );
@@ -295,7 +295,7 @@ pub(super) fn tree_text(
     show_desc: DescMode,
 ) -> Result<()> {
     if project.concepts.is_empty() {
-        println!("No concepts.");
+        say!("No concepts.");
         return Ok(());
     }
 
@@ -315,7 +315,7 @@ pub(super) fn tree_text(
     };
 
     for t in &trees {
-        print!("{t}");
+        say_raw!("{t}");
     }
     Ok(())
 }
@@ -395,10 +395,10 @@ pub fn report(
         .ok_or_else(|| anyhow::anyhow!("concept {} not found", id))?;
 
     // 1. Print concept subtree
-    println!("=== Concept Subtree ===");
+    say!("=== Concept Subtree ===");
     let width = resolve_wrap_width(project);
     let t = build_tree(project, root, show_desc, width, 0);
-    print!("{t}");
+    say_raw!("{t}");
 
     // 2. Collect all concept IDs in subtree
     let subtree_ids = collect_subtree_ids(project, id);
@@ -412,7 +412,7 @@ pub fn report(
         .collect();
 
     if direct_task_ids.is_empty() {
-        println!("\nNo tasks linked to this concept subtree.");
+        say!("\nNo tasks linked to this concept subtree.");
         return Ok(());
     }
 
@@ -456,9 +456,9 @@ pub fn report(
         }
     });
 
-    println!("\n=== Tasks ===");
+    say!("\n=== Tasks ===");
     if tasks.is_empty() {
-        println!("No tasks in the selected states.");
+        say!("No tasks in the selected states.");
     } else {
         let rows: Vec<Vec<String>> = tasks
             .iter()
@@ -477,7 +477,7 @@ pub fn report(
             .iter()
             .map(|&task| task_desc_block(task, show_desc, width))
             .collect();
-        println!(
+        say!(
             "{}",
             render_table_with_blocks(
                 &["ID", "NAME", "STATE", "DUE", "DEPENDS ON", ""],
@@ -495,7 +495,7 @@ pub fn report(
         .count();
     let shown_upstream = tasks.len() - shown_direct;
     if shown_upstream > 0 {
-        println!(
+        say!(
             "\n{} direct + {} upstream = {} total tasks",
             shown_direct,
             shown_upstream,
@@ -510,7 +510,7 @@ pub fn report(
             .filter(|t| all_task_ids.contains(&t.id) && !visible_ids.contains(&t.id)),
     );
     if let Some(footer) = hidden_footer(&hidden) {
-        println!("{footer}");
+        say!("{footer}");
     }
 
     Ok(())

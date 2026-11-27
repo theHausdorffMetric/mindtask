@@ -61,7 +61,7 @@ Data is stored in `.mindtask.json` in the current directory — human-readable, 
 ### Project
 
 ```sh
-mindtask init [--timezone <IANA_TZ>]    # Create a new .mindtask.json
+mindtask init [--timezone <IANA_TZ>]    # Create a new .mindtask.json (or the file named by -f)
 mindtask validate                       # Check tree + DAG integrity, and that every relative ref's file exists
 mindtask config timezone [<IANA_TZ>]    # Get or set the project timezone
 mindtask config timezone --show         # Show the current timezone
@@ -131,6 +131,8 @@ Descriptions are prose, so they render as a block beneath a row rather than as a
 | `--description=short` | A one-line lede per entity, elided with `…` |
 
 Reach for `=short` on large projects: full descriptions can easily multiply the length of a `report`.
+
+An empty or all-whitespace `--description` on `add` or `edit` stores no description, as `--clear-description` does.
 
 Wrapping is word-aware — a token too long to fit (a URL, a long path) is split rather than allowed to overflow — and fits the available width, which follows the terminal (falling back to 80 columns when the width is unknown, e.g. piped output). Set a fixed width with `config wrap-width <COLS>` to override detection, or `config wrap-width --clear` to go back to auto-detection.
 
@@ -295,6 +297,12 @@ Times are day-offsets from the project start. Tasks without a `--duration` are
 treated as zero-day milestones; if no task has a duration there is nothing to
 schedule and the command says so.
 
+The schedule is a **baseline, not a forecast**: it describes the undated plan
+from its durations and dependencies alone. Task state, due dates and today's
+date are not inputs, so a finished task keeps its full duration and can stay
+on the critical path. Read it as "how long the plan takes", not "how much is
+left" or "when it will finish".
+
 ### Import
 
 Merge a typed concept-graph JSONL stream (the contract `pdfdex graph --format
@@ -381,6 +389,33 @@ Tasks are identified in the output by their ID (`t<id>`), with the name used
 only as a display label — so two tasks sharing a name stay distinct in the
 generated chart.
 
+## Limits
+
+These hold for 0.14.x; the plan to lift the first three is in
+[`docs/REVIEW-0.14.0.md`](https://github.com/theHausdorffMetric/mindtask/blob/master/docs/REVIEW-0.14.0.md).
+
+- **One writer at a time.** There is no lock and no check that the file
+  changed since it was loaded. Write commands that overlap — parallel agents,
+  an agent and a person, two shells — silently keep only one change, can hand
+  out the same new ID twice, and all exit 0. Run writes one after another;
+  reads may overlap freely. `import -` reads all of its input before it loads
+  the project, so a slow producer does not widen the window.
+- **IDs are not stable.** A new ID is the highest existing one plus one, so
+  removing the highest-numbered task or concept lets its ID come back on the
+  next `add`. `concept normalize` renumbers almost every concept and prints
+  the old→new mapping only under `--dry-run`: run that first if anything
+  outside the file cites concept IDs.
+- **Git branches collide.** Two branches that each add a task give both tasks
+  the same ID. Resolving the merge conflict by taking one side produces a file
+  that validates, with one task gone and the other side's dependencies and
+  links pointing at the survivor. Add tasks on one branch, or re-add them after
+  a rebase.
+- **`schedule` is a baseline** (see [Scheduling](#scheduling)).
+
+Output goes to stdout only after the command has saved, so a write can no
+longer be cut short by a closed pipe, and a reader that stops early
+(`mindtask report | head`) ends the command quietly with exit 0.
+
 ## Data Model
 
 ```json
@@ -445,7 +480,7 @@ to a truncating write. Replacing a file preserves its permission bits.
 
 mindtask is also usable as a Rust library (`use mindtask::...`):
 
-- `mindtask::model` — `Project`, `Concept`, `Task`, typed IDs (`ConceptId`, `TaskId`), input validation (`validate_name`, `validate_duration`, `validate_ref`), ref classification (`reference::{RefOwner, RefKind, classify}`), `FORMAT_VERSION`
+- `mindtask::model` — `Project`, `Concept`, `Task`, typed IDs (`ConceptId`, `TaskId`), input validation (`validate_name`, `validate_duration`, `validate_ref`, `blank_as_none`), ref classification (`reference::{RefOwner, RefKind, classify}`), `FORMAT_VERSION`
 - `mindtask::graph` — Tree validation, DAG cycle detection, topological sort, project validation
 - `mindtask::refs` — Ref resolution against the project file's directory and the existence check (`base_dir`, `status`, `check`)
 - `mindtask::store` — JSON persistence (load/save; refuses newer format versions)

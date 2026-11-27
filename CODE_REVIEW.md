@@ -182,7 +182,3 @@ with two concepts sharing an ID passes `validate`; all lookups (`get_concept`,
 `children_of`, etc.) silently use the first match. Normal CLI usage can't produce
 duplicates because `allocate_concept_id`/`recompute_next_ids` guarantee
 monotonic IDs — this only bites hand-edited or merged files.
-</content>
-</invoke>
-The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.
-

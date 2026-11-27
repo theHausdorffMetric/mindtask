@@ -11,7 +11,7 @@ use super::concept::Concept;
 use super::id::{ConceptId, TaskId};
 use super::reference::{RefOwner, path_part};
 use super::task::{Task, TaskState};
-use super::validate::{validate_duration, validate_name, validate_ref};
+use super::validate::{blank_as_none, validate_duration, validate_name, validate_ref};
 use jiff::Zoned;
 
 /// The project-file format version this build reads and writes.
@@ -355,7 +355,7 @@ impl Project {
         self.concepts.push(Concept {
             id,
             name,
-            description,
+            description: blank_as_none(description),
             parent,
             refs: Vec::new(),
         });
@@ -407,7 +407,7 @@ impl Project {
             concept.name = validate_name(&n)?;
         }
         if let Some(d) = description {
-            concept.description = d;
+            concept.description = blank_as_none(d);
         }
         Ok(())
     }
@@ -516,7 +516,7 @@ impl Project {
             task.name = validate_name(&n)?;
         }
         if let Some(d) = description {
-            task.description = d;
+            task.description = blank_as_none(d);
         }
         if let Some(d) = duration {
             task.duration = d.map(validate_duration).transpose()?;
@@ -540,7 +540,7 @@ impl Project {
         self.tasks.push(Task {
             id,
             name,
-            description,
+            description: blank_as_none(description),
             duration,
             state: TaskState::default(),
             due,

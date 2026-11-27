@@ -10,7 +10,7 @@ metadata:
   # Crate version this reference was last verified against. The
   # `skill_doc_sync` integration test fails on release if this drifts
   # from Cargo.toml — bump it here when cutting a new mindtask version.
-  documents-version: "0.14.0"
+  documents-version: "0.14.1"
 ---
 
 # mindtask — CLI for concept maps + task dependency graphs
@@ -26,7 +26,7 @@ Inputs are validated at the boundary: names are trimmed and must be non-empty
 with no control characters (tab, newline); `--duration` must be a finite number
 of days ≥ 0 (`0` is a milestone); refs must be well-formed URI references (see
 [Refs](#refs-citations-to-pages)). Rejected values exit non-zero and leave the
-file untouched.
+file untouched. A blank `--description ""` stores no description.
 
 The file format is **version 2** (since 0.12.0: `refs` on tasks and
 concepts). A file declaring a newer version, or carrying a field this build
@@ -36,12 +36,37 @@ data silently dropped. Older (version 1) files load unchanged and are marked
 so upgrade every machine that writes a shared project file before the first
 `ref add`.
 
+## Limits to respect (0.14.x)
+
+- **Never run two mindtask writes at the same time.** There is no write
+  lock: each write command loads the whole file, changes it, and saves it.
+  Overlapping writes silently lose all but one change, can hand out the same
+  new ID twice, and still all exit 0. Run write commands one after another —
+  not in parallel tool calls, not in the background, not from two agents on
+  one checkout. Reads may run in parallel.
+- **IDs are not stable.** A new ID is the highest existing one plus one, so
+  removing the highest-numbered task or concept makes its ID come back for the
+  next `add`. Do not cite a removed ID anywhere.
+- **`concept normalize` renumbers almost every concept**, and prints the
+  old→new mapping only with `--dry-run`. Run `--dry-run` first and update any
+  text that cites concept IDs; do not run it unasked.
+- **Git branches collide.** Two branches that each add a task give both the
+  same ID. Resolving the merge conflict by taking one side still validates, but
+  one task is gone and the other side's references point at the survivor.
+  Add tasks on one branch only, or re-add them after rebasing.
+- **`schedule` is a baseline, not a forecast.** It uses durations and
+  dependencies only: task state, due dates and today's date are not inputs, and
+  done tasks keep their full duration (and can stay on the critical path). Do
+  not report it as remaining time or a finish date.
+- Output is printed after the save, so `| head` cannot interrupt a write; a
+  reader that closes the pipe early ends the command quietly.
+
 ## Command reference
 
 ### Project
 
 ```
-mindtask init [--timezone <IANA>]     # Create .mindtask.json
+mindtask init [--timezone <IANA>]     # Create .mindtask.json (or the file named by -f)
 mindtask validate                     # Check file integrity + that every relative ref's file exists (non-zero on a broken ref)
 mindtask config timezone [TZ]         # Get/set timezone (--show to display)
 mindtask config wrap-width [COLS]     # Get/set description wrap width (--show to display, --clear to auto-detect)
@@ -172,6 +197,10 @@ dependencies: each task's earliest start/finish and slack, the critical path,
 and the overall project duration. `--critical` restricts output to the tasks on
 the critical path. The PlantUML Gantt export (`export plantuml gantt`) is
 schedule-driven off the same computation when tasks have dependencies.
+
+The schedule is a **baseline**: day offsets from a notional start, computed
+from durations and dependencies alone. State, due dates and today are ignored,
+so a done task still counts its full duration.
 
 ### Linking (task <-> concept)
 

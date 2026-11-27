@@ -235,7 +235,7 @@ where
 /// is shrunk toward [`MIN_WRAP_WIDTH`] and its over-long cells truncated with
 /// `…`. Columns are separated by two spaces and the last column is not padded,
 /// so no line carries trailing whitespace. Returns the table without a trailing
-/// newline; callers `println!` it.
+/// newline; callers `say!` it.
 pub fn render_table(
     headers: &[&str],
     rows: &[Vec<String>],

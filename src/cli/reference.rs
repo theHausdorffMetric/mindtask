@@ -19,7 +19,7 @@ const LABEL_WIDTH: usize = 13;
 pub(super) fn print_refs(refs: &[String]) {
     let mut label = "Refs:";
     for r in refs {
-        println!("{label:<LABEL_WIDTH$}{r}");
+        say!("{label:<LABEL_WIDTH$}{r}");
         label = "";
     }
 }
@@ -28,7 +28,7 @@ pub(super) fn print_refs(refs: &[String]) {
 pub fn add(project: &mut Project, owner: RefOwner, uri: &str) -> Result<bool> {
     project.add_ref(owner, uri).context("failed to add ref")?;
     // Echo the stored value: the model trims it.
-    println!("Added ref '{}' to {owner}", uri.trim());
+    say!("Added ref '{}' to {owner}", uri.trim());
     Ok(true)
 }
 
@@ -37,7 +37,7 @@ pub fn rm(project: &mut Project, owner: RefOwner, uri: &str) -> Result<bool> {
     project
         .remove_ref(owner, uri)
         .context("failed to remove ref")?;
-    println!("Removed ref '{}' from {owner}", uri.trim());
+    say!("Removed ref '{}' from {owner}", uri.trim());
     Ok(true)
 }
 
@@ -74,7 +74,7 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
         .collect();
 
     if rows.is_empty() {
-        println!(
+        say!(
             "{}",
             if broken_only {
                 "No broken refs."
@@ -84,7 +84,7 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
         );
         return;
     }
-    println!(
+    say!(
         "{}",
         render_table(
             &["KIND", "ID", "NAME", "REF", "STATUS"],
@@ -111,12 +111,12 @@ pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<
         .rename_ref(old, new)
         .context("failed to rename ref")?;
     if n == 0 {
-        println!("No refs with path '{old}'.");
+        say!("No refs with path '{old}'.");
         return Ok(false);
     }
 
     let verb = if dry_run { "Would rewrite" } else { "Rewrote" };
-    println!("{verb} {n} ref(s): '{old}' -> '{}'", new.trim());
+    say!("{verb} {n} ref(s): '{old}' -> '{}'", new.trim());
     let width = affected
         .iter()
         .map(|(o, _)| o.to_string().len())
@@ -127,7 +127,7 @@ pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<
             Some((_, fragment)) => format!("{}#{fragment}", new.trim()),
             None => new.trim().to_string(),
         };
-        println!("  {:<width$}  {before} -> {after}", owner.to_string());
+        say!("  {:<width$}  {before} -> {after}", owner.to_string());
     }
     Ok(!dry_run)
 }

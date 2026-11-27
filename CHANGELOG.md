@@ -6,6 +6,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-11-27
+
+A patch from the 0.14.0 review (`docs/REVIEW-0.14.0.md`): two lost-write
+paths and a panic closed, a version check that now works for the next format,
+and the limits of 0.14.x written down. No new flags, file format unchanged.
+
+### Fixed
+- **A newer file asks for an upgrade** (F6). `version` is now read before the
+  strict parse, so a file from a newer format that adds fields is answered
+  with "upgrade mindtask" instead of an `unknown field` parse error. Shipped
+  ahead of any format change so that binaries in the field say the right thing.
+- **`import -` reads its input before loading the project** (F1). The
+  load-to-save window no longer lasts as long as the producer piped into it;
+  a write that lands meanwhile is kept.
+- **Output is printed after the save** (F5). Every command's stdout is
+  buffered and written once the command is done, so a write into a closed
+  pipe saves instead of dying between its "Added …" line and the save, and a
+  save that fails prints only the error. A reader that closes the pipe early
+  (`report | head -20`) ends the command quietly with exit 0 instead of a
+  panic with exit 101.
+- **A blank description is no description** (F10). `--description ""` (or
+  only whitespace) on `task`/`concept` `add`/`edit` stores none, and
+  `task show` no longer panics on a blank description stored by 0.14.0.
+- **`init` honours `-f`** (F18): `mindtask -f board.json init` creates
+  `board.json` instead of `.mindtask.json` in the current directory.
+- Stray transcript text removed from the end of `CODE_REVIEW.md`.
+
+### Documentation
+- README *Limits* section and skill *Limits to respect*: no write lock (never
+  run writes in parallel), IDs reused after removing the highest one,
+  `concept normalize` renumbers, git branches that both add tasks collide,
+  and `schedule` is a baseline, not a forecast (F1, F2, F3, F21).
+- `docs/REVIEW-0.14.0.md`: the 0.14.0 review and the roadmap to 0.18.0.
+
 ## [0.14.0] - 2026-11-01
 
 Output formats: the listings can be read somewhere other than a terminal.
@@ -447,7 +481,8 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.11.0...v0.12.0

@@ -1,6 +1,16 @@
 # mindtask — Status
 
-## Current Phase: Output formats (0.14.0) on top of refs, scheduling, import, and description output
+## Current Phase: 0.14.1 patch from the 0.14.0 review; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
+
+**0.14.1 (2026-11-27, branch `release/0.14.1`): patch from the 0.14.0
+review** — version read before the strict parse (F6), `import -` reads input
+before loading (F1), all stdout buffered and written after the save so a
+closed pipe neither loses a write nor panics (F5), blank description stored
+as none and `task show` no longer panics on one (F10), `init` honours `-f`
+(F18), README/skill *Limits* sections (F1, F2, F3, F21), stray text out of
+`CODE_REVIEW.md` (F27). 8 binary tests in `tests/write_safety.rs`, each
+failing on 0.14.0; gate 325 tests. Ideas-repo tasks 285–290; the roadmap is
+tasks 285–307. Not yet merged, tagged or published.
 
 **0.14.0 (2026-11-01): output formats** — `--format text|md|json` on
 `report`, `task ls`, `concept tree`, `schedule`; `export dot tree|dag`

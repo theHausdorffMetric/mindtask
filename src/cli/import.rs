@@ -7,36 +7,43 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use mindtask::import::{ImportReport, Projection, apply, parse_jsonl, project_tree};
+use mindtask::import::{GraphInput, ImportReport, Projection, apply, parse_jsonl, project_tree};
 use mindtask::model::id::ConceptId;
 use mindtask::model::project::Project;
 
-/// Read, project, and merge. Returns `true` when the project was modified
-/// (so the caller knows whether to save).
+/// Read and parse the JSONL input, from a file or `-` for stdin.
+///
+/// Called before the project is loaded: a producer piped into `import -` can
+/// run for a long time, and every other write landing on the project file in
+/// the meantime would be overwritten by this command's save.
+pub fn read_input(input: &Path) -> Result<GraphInput> {
+    if input.as_os_str() == "-" {
+        let mut buf = String::new();
+        std::io::stdin()
+            .read_to_string(&mut buf)
+            .context("reading stdin")?;
+        Ok(parse_jsonl(buf.as_bytes())?)
+    } else {
+        let f = File::open(input).with_context(|| format!("opening {}", input.display()))?;
+        Ok(parse_jsonl(BufReader::new(f))?)
+    }
+}
+
+/// Project and merge an already-read graph. Returns `true` when the project
+/// was modified (so the caller knows whether to save).
 pub fn run(
     proj: &mut Project,
-    input: &Path,
+    graph: &GraphInput,
     under: ConceptId,
     min_docs: usize,
     reparent: bool,
     dry_run: bool,
 ) -> Result<bool> {
-    let graph = if input.as_os_str() == "-" {
-        let mut buf = String::new();
-        std::io::stdin()
-            .read_to_string(&mut buf)
-            .context("reading stdin")?;
-        parse_jsonl(buf.as_bytes())?
-    } else {
-        let f = File::open(input).with_context(|| format!("opening {}", input.display()))?;
-        parse_jsonl(BufReader::new(f))?
-    };
-
-    let projection = project_tree(&graph, min_docs);
+    let projection = project_tree(graph, min_docs);
     print_projection(&projection);
 
     if projection.concepts.is_empty() {
-        println!("nothing to import (no is-a-connected concepts above --min-docs).");
+        say!("nothing to import (no is-a-connected concepts above --min-docs).");
         return Ok(false);
     }
 
@@ -45,7 +52,7 @@ pub fn run(
         let mut copy = proj.clone();
         let report = apply(&mut copy, under, &projection, reparent)?;
         print_report(&report);
-        println!("\ndry-run: nothing was saved.");
+        say!("\ndry-run: nothing was saved.");
         return Ok(false);
     }
 
@@ -56,7 +63,7 @@ pub fn run(
 
 fn print_projection(p: &Projection) {
     let umbrellas = p.concepts.iter().filter(|c| c.umbrella).count();
-    println!(
+    say!(
         "projection: {} concepts ({} category umbrellas); {} multi-parent edges dropped, {} cycle edges dropped",
         p.concepts.len(),
         umbrellas,
@@ -64,15 +71,15 @@ fn print_projection(p: &Projection) {
         p.cycle_dropped.len()
     );
     for (child, parent) in &p.multi_parent_dropped {
-        println!("  multi-parent: kept best parent of {child:?}, dropped is-a -> {parent:?}");
+        say!("  multi-parent: kept best parent of {child:?}, dropped is-a -> {parent:?}");
     }
     for (child, parent) in &p.cycle_dropped {
-        println!("  cycle: dropped {child:?} is-a -> {parent:?} ({child:?} becomes a root)");
+        say!("  cycle: dropped {child:?} is-a -> {parent:?} ({child:?} becomes a root)");
     }
 }
 
 fn print_report(r: &ImportReport) {
-    println!(
+    say!(
         "import: {} added, {} kept (already present), {} re-parented, {} drifted",
         r.added.len(),
         r.kept.len(),
@@ -80,7 +87,7 @@ fn print_report(r: &ImportReport) {
         r.drift.len()
     );
     for (name, actual, projected) in &r.drift {
-        println!(
+        say!(
             "  drift: {name:?} is under {actual:?}, projection says {projected:?} (kept; use --reparent to apply)"
         );
     }

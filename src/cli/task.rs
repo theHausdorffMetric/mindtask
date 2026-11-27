@@ -167,9 +167,9 @@ pub fn add(
         notes.push(format!("refs: {}", task.refs.join(", ")));
     }
     if notes.is_empty() {
-        println!("Added task {id} \"{}\"", task.name);
+        say!("Added task {id} \"{}\"", task.name);
     } else {
-        println!("Added task {id} \"{}\" ({})", task.name, notes.join("; "));
+        say!("Added task {id} \"{}\" ({})", task.name, notes.join("; "));
     }
     Ok(())
 }
@@ -205,7 +205,7 @@ pub fn edit(
     project
         .edit_task(id, name, desc, dur)
         .context("failed to edit task")?;
-    println!("Updated task {}", id);
+    say!("Updated task {}", id);
     Ok(())
 }
 
@@ -215,7 +215,7 @@ pub fn remove(project: &mut Project, id: TaskId) -> Result<()> {
         .map(|t| t.name.clone())
         .unwrap_or_default();
     project.remove_task(id).context("failed to remove task")?;
-    println!("Removed task {} \"{}\"", id, name);
+    say!("Removed task {} \"{}\"", id, name);
     Ok(())
 }
 
@@ -232,7 +232,7 @@ pub fn list(
     match format {
         OutputFormat::Json => print_json(&listing),
         OutputFormat::Md => {
-            print!("{}", markdown::task_listing(project, &listing, desc));
+            say_raw!("{}", markdown::task_listing(project, &listing, desc));
             Ok(())
         }
         OutputFormat::Text => {
@@ -244,12 +244,12 @@ pub fn list(
 
 fn list_text(project: &Project, listing: &TaskListing, desc: DescMode) {
     if project.tasks.is_empty() {
-        println!("No tasks.");
+        say!("No tasks.");
         return;
     }
 
     if listing.tasks.is_empty() {
-        println!("No tasks in the selected states.");
+        say!("No tasks in the selected states.");
     } else {
         let width = resolve_wrap_width(project);
         let rows: Vec<Vec<String>> = listing
@@ -266,13 +266,13 @@ fn list_text(project: &Project, listing: &TaskListing, desc: DescMode) {
             .iter()
             .map(|row| desc_block_for(row.description.as_deref(), desc, width))
             .collect();
-        println!(
+        say!(
             "{}",
             render_table_with_blocks(&TASK_HEADERS, &rows, &blocks, Some(1), width)
         );
     }
     if let Some(footer) = hidden_footer(&listing.hidden) {
-        println!("{footer}");
+        say!("{footer}");
     }
 }
 
@@ -281,8 +281,8 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
         .get_task(id)
         .ok_or_else(|| anyhow::anyhow!("task {} not found", id))?;
 
-    println!("ID:          {}", task.id);
-    println!("Name:        {}", task.name);
+    say!("ID:          {}", task.id);
+    say!("Name:        {}", task.name);
     if let Some(desc) = &task.description {
         // Descriptions run to paragraphs, so wrap to the configured/terminal
         // width instead of emitting one unbounded line. Continuation lines are
@@ -290,15 +290,20 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
         const LABEL: &str = "Description: ";
         let block = wrap_block(desc, LABEL.len(), resolve_wrap_width(project));
         // The block's first line carries the indent that the label replaces.
-        // The pad is ASCII spaces, so slicing at the label's byte length is safe.
-        println!("{LABEL}{}", &block[LABEL.len()..]);
+        // A blank description (stored by 0.14.0 and earlier) wraps to an
+        // empty block with no indent to strip, so never slice blindly.
+        let first_pad = " ".repeat(LABEL.len());
+        say!(
+            "{LABEL}{}",
+            block.strip_prefix(&first_pad).unwrap_or(block.trim_start())
+        );
     }
     if let Some(dur) = task.duration {
-        println!("Duration:    {} days", dur);
+        say!("Duration:    {} days", dur);
     }
-    println!("State:       {}", task.state);
+    say!("State:       {}", task.state);
     if let Some(due) = &task.due {
-        println!("Due:         {}", format_due(due, project));
+        say!("Due:         {}", format_due(due, project));
     }
 
     if !task.depends_on.is_empty() {
@@ -313,7 +318,7 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
                 format!("{} {{{}}}", name, d)
             })
             .collect();
-        println!("Depends on:  {}", dep_strs.join(", "));
+        say!("Depends on:  {}", dep_strs.join(", "));
     }
 
     if !task.concepts.is_empty() {
@@ -328,7 +333,7 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
                 format!("{} {{{}}}", name, c)
             })
             .collect();
-        println!("Concepts:    {}", concept_strs.join(", "));
+        say!("Concepts:    {}", concept_strs.join(", "));
     }
 
     print_refs(&task.refs);
@@ -340,7 +345,7 @@ pub fn set_state(project: &mut Project, id: TaskId, state: TaskState) -> Result<
     project
         .set_task_state(id, state)
         .context("failed to set task state")?;
-    println!("Set {} state to {}", id, state);
+    say!("Set {} state to {}", id, state);
     Ok(())
 }
 
@@ -349,13 +354,13 @@ pub fn set_due(project: &mut Project, id: TaskId, date: Option<String>, clear: b
         project
             .set_task_due(id, None)
             .context("failed to clear due date")?;
-        println!("Cleared due date for {}", id);
+        say!("Cleared due date for {}", id);
     } else if let Some(date_str) = date {
         let due = parse_due(&date_str, project.timezone_or_utc()).context("invalid due date")?;
         project
             .set_task_due(id, Some(due.clone()))
             .context("failed to set due date")?;
-        println!("Set {} due to {}", id, format_due(&due, project));
+        say!("Set {} due to {}", id, format_due(&due, project));
     } else {
         anyhow::bail!("provide a date or use --clear");
     }
@@ -366,7 +371,7 @@ pub fn add_dep(project: &mut Project, task_id: TaskId, depends_on: TaskId) -> Re
     project
         .add_dependency(task_id, depends_on)
         .context("failed to add dependency")?;
-    println!("Added dependency: {} depends on {}", task_id, depends_on);
+    say!("Added dependency: {} depends on {}", task_id, depends_on);
     Ok(())
 }
 
@@ -374,9 +379,10 @@ pub fn remove_dep(project: &mut Project, task_id: TaskId, depends_on: TaskId) ->
     project
         .remove_dependency(task_id, depends_on)
         .context("failed to remove dependency")?;
-    println!(
+    say!(
         "Removed dependency: {} no longer depends on {}",
-        task_id, depends_on
+        task_id,
+        depends_on
     );
     Ok(())
 }
@@ -385,7 +391,7 @@ pub fn link(project: &mut Project, task_id: TaskId, concept_id: ConceptId) -> Re
     project
         .link_concept(task_id, concept_id)
         .context("failed to link concept")?;
-    println!("Linked {} to {}", task_id, concept_id);
+    say!("Linked {} to {}", task_id, concept_id);
     Ok(())
 }
 
@@ -393,6 +399,6 @@ pub fn unlink(project: &mut Project, task_id: TaskId, concept_id: ConceptId) -> 
     project
         .unlink_concept(task_id, concept_id)
         .context("failed to unlink concept")?;
-    println!("Unlinked {} from {}", task_id, concept_id);
+    say!("Unlinked {} from {}", task_id, concept_id);
     Ok(())
 }

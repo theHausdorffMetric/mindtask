@@ -28,12 +28,12 @@ pub fn run(
     match format {
         OutputFormat::Json => print_json(&report),
         OutputFormat::Md => {
-            print!("{}", markdown::report(project, &report, desc));
+            say_raw!("{}", markdown::report(project, &report, desc));
             Ok(())
         }
         OutputFormat::Text => {
             concept::tree_text(project, None, desc)?;
-            println!();
+            say!();
             tasks_by_concept(project, &report, desc);
             Ok(())
         }
@@ -45,12 +45,12 @@ pub fn run(
 /// [`mindtask::report::group_by_primary_concept`] for the rules).
 fn tasks_by_concept(project: &Project, report: &Report, desc: DescMode) {
     if project.tasks.is_empty() {
-        println!("No tasks.");
+        say!("No tasks.");
         return;
     }
 
     if report.groups.is_empty() {
-        println!("No tasks in the selected states.");
+        say!("No tasks in the selected states.");
     } else {
         let width = resolve_wrap_width(project);
         let groups: Vec<TableGroup> = report
@@ -74,12 +74,12 @@ fn tasks_by_concept(project: &Project, report: &Report, desc: DescMode) {
                     .collect(),
             })
             .collect();
-        println!(
+        say!(
             "{}",
             render_table_grouped(&TASK_HEADERS, &groups, Some(1), width)
         );
     }
     if let Some(footer) = hidden_footer(&report.hidden) {
-        println!("{footer}");
+        say!("{footer}");
     }
 }

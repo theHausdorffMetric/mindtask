@@ -20,6 +20,6 @@ pub enum OutputFormat {
 
 /// Print `value` as pretty JSON with a trailing newline.
 pub fn print_json<T: Serialize>(value: &T) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
+    say!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }

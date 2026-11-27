@@ -144,7 +144,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
         .collect();
 
     if matching_concepts.is_empty() && matching_tasks.is_empty() {
-        println!("No matches found.");
+        say!("No matches found.");
         return;
     }
 
@@ -171,7 +171,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
                 )
             })
             .collect();
-        println!(
+        say!(
             "{}",
             render_table_with_blocks(&["ID", "NAME", "PARENT"], &rows, &blocks, Some(1), width)
         );
@@ -179,7 +179,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
 
     if !matching_tasks.is_empty() {
         if !matching_concepts.is_empty() {
-            println!();
+            say!();
         }
         let rows: Vec<Vec<String>> = matching_tasks
             .iter()
@@ -201,7 +201,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
                 )
             })
             .collect();
-        println!(
+        say!(
             "{}",
             render_table_with_blocks(
                 &["ID", "NAME", "STATE", "DUE", "DEPENDS ON", "CONCEPTS"],

@@ -7,8 +7,8 @@ use mindtask::model::project::Project;
 pub fn timezone(project: &mut Project, timezone: Option<String>, show: bool) -> Result<bool> {
     if show || timezone.is_none() {
         match &project.timezone {
-            Some(tz) => println!("Timezone: {}", tz),
-            None => println!("Timezone: not set (defaults to UTC)"),
+            Some(tz) => say!("Timezone: {}", tz),
+            None => say!("Timezone: not set (defaults to UTC)"),
         }
         return Ok(false);
     }
@@ -17,7 +17,7 @@ pub fn timezone(project: &mut Project, timezone: Option<String>, show: bool) -> 
     jiff::tz::TimeZone::get(&tz).with_context(|| format!("invalid timezone '{tz}'"))?;
 
     project.timezone = Some(tz.clone());
-    println!("Set timezone to {}", tz);
+    say!("Set timezone to {}", tz);
     Ok(true)
 }
 
@@ -31,14 +31,14 @@ pub fn wrap_width(
 ) -> Result<bool> {
     if clear {
         project.wrap_width = None;
-        println!("Cleared wrap width (descriptions follow the terminal width, falling back to 80)");
+        say!("Cleared wrap width (descriptions follow the terminal width, falling back to 80)");
         return Ok(true);
     }
 
     if show || width.is_none() {
         match project.wrap_width {
-            Some(w) => println!("Wrap width: {}", w),
-            None => println!("Wrap width: not set (follows terminal width, falls back to 80)"),
+            Some(w) => say!("Wrap width: {}", w),
+            None => say!("Wrap width: not set (follows terminal width, falls back to 80)"),
         }
         return Ok(false);
     }
@@ -49,6 +49,6 @@ pub fn wrap_width(
     }
 
     project.wrap_width = Some(w);
-    println!("Set wrap width to {}", w);
+    say!("Set wrap width to {}", w);
     Ok(true)
 }

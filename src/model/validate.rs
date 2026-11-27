@@ -29,6 +29,15 @@ pub fn validate_name(name: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
+/// A description that is empty or only whitespace is no description.
+///
+/// `--description ""` is the natural way to clear one from a shell, and a
+/// stored blank string would print as an empty `Description:` line (and
+/// crashed `task show` before 0.14.1). The text itself is kept verbatim.
+pub fn blank_as_none(description: Option<String>) -> Option<String> {
+    description.filter(|d| !d.trim().is_empty())
+}
+
 /// Check a task duration in days.
 ///
 /// Must be finite and non-negative. `NaN` and the infinities are rejected

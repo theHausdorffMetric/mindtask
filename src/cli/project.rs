@@ -9,13 +9,19 @@ use mindtask::store::json;
 
 use super::PROJECT_FILE;
 
-pub fn init(timezone: String) -> Result<()> {
-    let path = std::env::current_dir()
-        .context("cannot determine current directory")?
-        .join(PROJECT_FILE);
+/// Create a new, empty project file: at `target` when `-f` names one,
+/// otherwise `.mindtask.json` in the current directory. An existing file is
+/// never overwritten.
+pub fn init(target: Option<&Path>, timezone: String) -> Result<()> {
+    let path = match target {
+        Some(p) => p.to_path_buf(),
+        None => std::env::current_dir()
+            .context("cannot determine current directory")?
+            .join(PROJECT_FILE),
+    };
 
     if path.exists() {
-        anyhow::bail!("{} already exists in the current directory", PROJECT_FILE);
+        anyhow::bail!("{} already exists", path.display());
     }
 
     jiff::tz::TimeZone::get(&timezone).with_context(|| format!("invalid timezone '{timezone}'"))?;
@@ -24,9 +30,9 @@ pub fn init(timezone: String) -> Result<()> {
     project.timezone = Some(timezone);
     json::save(&path, &project).context("failed to create project file")?;
 
-    println!(
+    say!(
         "Created {} (timezone: {})",
-        PROJECT_FILE,
+        target.map_or_else(|| PROJECT_FILE.into(), |p| p.display().to_string()),
         project.timezone.as_deref().unwrap_or_default()
     );
     Ok(())
@@ -43,12 +49,12 @@ pub fn validate(project: &Project, base: &Path) -> Result<()> {
 
     let broken = refs::check(project, base);
     if broken.is_empty() {
-        println!("Project is valid.");
+        say!("Project is valid.");
         return Ok(());
     }
 
-    println!("Structure is valid.");
-    println!("{} broken ref(s):", broken.len());
+    say!("Structure is valid.");
+    say!("{} broken ref(s):", broken.len());
     let owner_width = broken
         .iter()
         .map(|b| b.owner.to_string().len())
@@ -56,7 +62,7 @@ pub fn validate(project: &Project, base: &Path) -> Result<()> {
         .unwrap_or(0);
     let uri_width = broken.iter().map(|b| b.uri.len()).max().unwrap_or(0);
     for b in &broken {
-        println!(
+        say!(
             "  {:<owner_width$}  {:<uri_width$}  -> {}",
             b.owner.to_string(),
             b.uri,

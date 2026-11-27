@@ -1,3 +1,6 @@
+#[macro_use]
+mod out;
+
 mod concept;
 mod config;
 mod format;
@@ -48,7 +51,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Initialize a new project in the current directory
+    /// Initialize a new project in the current directory (or at --file)
     Init {
         /// Default timezone (IANA name, e.g. "America/New_York")
         #[arg(long, default_value = DEFAULT_TIMEZONE)]
@@ -514,14 +517,25 @@ fn load_project(path: &Path) -> Result<mindtask::model::project::Project> {
 fn save_project(path: &Path, project: &mindtask::model::project::Project) -> Result<()> {
     mindtask::store::json::save(path, project)
         .with_context(|| format!("failed to save project to {}", path.display()))
+        // The buffered "Added …" / "Updated …" lines describe a change that
+        // did not persist; only the error is printed.
+        .inspect_err(|_| out::discard())
 }
 
+/// Run the command, then write its buffered output (see [`out`]). Output
+/// reaches stdout only after any save, and a closed pipe ends quietly.
 pub fn run() -> Result<()> {
+    let result = dispatch();
+    let flushed = out::flush().context("writing to stdout");
+    result.and(flushed)
+}
+
+fn dispatch() -> Result<()> {
     let Cli { file, command } = Cli::parse();
     let file = file.as_deref();
 
     match command {
-        Command::Init { timezone } => project::init(timezone),
+        Command::Init { timezone } => project::init(file, timezone),
         Command::Report {
             description,
             state,
@@ -725,8 +739,11 @@ pub fn run() -> Result<()> {
             dry_run,
         } => {
             let path = resolve_project_file(file)?;
+            // Input first: the load-to-save window must not include the time
+            // a producer piped into `import -` takes to run.
+            let graph = import::read_input(&input)?;
             let mut proj = load_project(&path)?;
-            if import::run(&mut proj, &input, under, min_docs, reparent, dry_run)? {
+            if import::run(&mut proj, &graph, under, min_docs, reparent, dry_run)? {
                 save_project(&path, &proj)?;
             }
             Ok(())
@@ -746,7 +763,7 @@ pub fn run() -> Result<()> {
             let proj = load_project(&path)?;
             let output = mindtask::export::render(&proj, format, diagram, root.as_deref())
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
-            print!("{output}");
+            say_raw!("{output}");
             Ok(())
         }
         Command::Config(cmd) => {

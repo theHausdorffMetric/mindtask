@@ -60,16 +60,35 @@ pub fn load(path: &Path) -> Result<Project> {
         return Err(StoreError::NotFound(path.display().to_string()));
     }
     let contents = std::fs::read_to_string(path)?;
+    check_version(&contents)?;
     let mut project: Project = serde_json::from_str(&contents)?;
-    if project.version > FORMAT_VERSION {
-        return Err(StoreError::UnsupportedVersion {
-            found: project.version,
-            supported: FORMAT_VERSION,
-        });
-    }
     project.version = FORMAT_VERSION;
     project.recompute_next_ids();
     Ok(project)
+}
+
+/// Refuse a file whose `version` is newer than [`FORMAT_VERSION`], before the
+/// strict parse.
+///
+/// A newer format usually adds fields, and the strict parse refuses unknown
+/// fields, so checking the version afterwards would answer a newer file with
+/// "unknown field" instead of "upgrade mindtask". This lenient probe reads only
+/// `version`; a file it cannot read (not JSON, no or a non-integer `version`)
+/// falls through to the strict parse, which reports the real problem.
+fn check_version(contents: &str) -> Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        version: u32,
+    }
+    if let Ok(Probe { version }) = serde_json::from_str::<Probe>(contents)
+        && version > FORMAT_VERSION
+    {
+        return Err(StoreError::UnsupportedVersion {
+            found: version,
+            supported: FORMAT_VERSION,
+        });
+    }
+    Ok(())
 }
 
 /// Save a project to a JSON file (pretty-printed), atomically.
@@ -182,6 +201,44 @@ mod tests {
                 assert_eq!(supported, FORMAT_VERSION);
             }
             other => panic!("expected UnsupportedVersion, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_newer_version_with_new_fields_asks_for_an_upgrade() {
+        // A newer format adds fields; the version must be checked before the
+        // strict parse would refuse them as unknown.
+        let file = NamedTempFile::new().unwrap();
+        let newer = FORMAT_VERSION + 1;
+        std::fs::write(
+            file.path(),
+            format!(
+                r#"{{"version":{newer},"counters":{{"task":9}},"concepts":[],
+                    "tasks":[{{"id":1,"name":"T","created":"2027-01-01"}}]}}"#
+            ),
+        )
+        .unwrap();
+        match load(file.path()) {
+            Err(e @ StoreError::UnsupportedVersion { .. }) => {
+                assert!(e.to_string().contains("upgrade mindtask"), "{e}");
+            }
+            other => panic!("expected UnsupportedVersion, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_readable_version_reports_the_parse_error() {
+        let file = NamedTempFile::new().unwrap();
+        for bad in [
+            "not json",
+            r#"{"concepts":[],"tasks":[]}"#,
+            r#"{"version":"3","concepts":[],"tasks":[]}"#,
+        ] {
+            std::fs::write(file.path(), bad).unwrap();
+            assert!(
+                matches!(load(file.path()), Err(StoreError::ParseError(_))),
+                "{bad}"
+            );
         }
     }
 

@@ -48,7 +48,7 @@ pub fn run(project: &Project, critical_only: bool, format: OutputFormat) -> Resu
     match format {
         OutputFormat::Json => print_json(&view),
         OutputFormat::Md => {
-            print!("{}", markdown::schedule(project, &view));
+            say_raw!("{}", markdown::schedule(project, &view));
             Ok(())
         }
         OutputFormat::Text => {
@@ -60,14 +60,14 @@ pub fn run(project: &Project, critical_only: bool, format: OutputFormat) -> Resu
 
 fn run_text(project: &Project, view: &ScheduleView) {
     if project.tasks.is_empty() {
-        println!("No tasks.");
+        say!("No tasks.");
         return;
     }
 
     // A zero-length project means no task carries a duration; the table would be
     // all zeros, so guide the user instead of printing noise.
     if !view.has_durations() {
-        println!(
+        say!(
             "No task durations set — nothing to schedule.\n\
              Add estimates with `mindtask task edit <ID> --duration <DAYS>`."
         );
@@ -75,7 +75,7 @@ fn run_text(project: &Project, view: &ScheduleView) {
     }
 
     let rows: Vec<Vec<String>> = view.tasks.iter().map(schedule_cells).collect();
-    println!(
+    say!(
         "{}",
         render_table(
             &SCHEDULE_HEADERS,
@@ -85,14 +85,14 @@ fn run_text(project: &Project, view: &ScheduleView) {
         )
     );
 
-    println!("\nProject duration: {} days", fmt_days(view.duration));
+    say!("\nProject duration: {} days", fmt_days(view.duration));
     if !view.critical_path.is_empty() {
         let names: Vec<String> = view
             .critical_path
             .iter()
             .filter_map(|id| project.get_task(*id).map(|t| t.name.clone()))
             .collect();
-        println!("Critical path: {}", names.join(" → "));
+        say!("Critical path: {}", names.join(" → "));
     }
 }
 
