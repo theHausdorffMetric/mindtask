@@ -323,7 +323,7 @@ fn schedule_reports_critical_path_and_duration() {
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("Critical path: Design → Build"),
+        stdout.contains("Critical chain: Design {1} → Build {2}"),
         "stdout: {stdout}"
     );
     // The off-path task carries slack and is not marked critical.
@@ -341,7 +341,10 @@ fn schedule_without_durations_hints() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("No task durations set"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("No task has a duration above zero"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]

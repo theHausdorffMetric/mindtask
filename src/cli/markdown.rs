@@ -4,58 +4,149 @@
 //! its own H1, so a page written beside the project file reads on its own
 //! and pandoc can turn it into HTML as is.
 //!
-//! Cells escape `|` and turn newlines into `<br>`; nothing else is escaped —
-//! names carry no control characters (validated), and the odd `*` or `_`
-//! rendering as emphasis is the usual Markdown trade-off.
+//! User text becomes Markdown in exactly one place, [`Md::text`], and the
+//! builders take only [`Md`], so nothing is escaped twice or not at all.
+//! Every character Markdown would read as syntax is backslash-escaped — `|`
+//! cannot split a table row, `<b>` and `&amp;` show as written, a name
+//! starting `# ` or `1. ` stays text — and line breaks become `<br>`, the
+//! only HTML the renderer writes. A test parses the output to prove it.
+
+use std::fmt;
 
 use mindtask::model::project::Project;
-use mindtask::report::{ConceptNode, Report, ScheduleView, TaskListing, TaskRow};
+use mindtask::report::{ConceptNode, Hidden, Report, ScheduleView, TaskListing, TaskRow};
 
-use super::render::{DescMode, resolve_wrap_width, truncate};
-use super::schedule::fmt_days;
+use super::render::{DescMode, truncate};
+use super::schedule::{basis_note, chain_lines, fmt_days, schedule_cells};
 use super::state_filter::hidden_footer;
 use super::task::{join_ids, row_cells};
 
-/// One table cell: trimmed, `|` escaped, newline runs as `<br>`.
-pub(super) fn cell(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut pending_break = false;
-    for line in s.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if pending_break {
-            out.push_str("<br>");
-        }
-        out.push_str(&line.replace('|', "\\|"));
-        pending_break = true;
+/// A short description (`-d=short`) in Markdown is the text on one line,
+/// cut to this many characters — a fixed length, so the page does not depend
+/// on the terminal that wrote it.
+pub(super) const LEDE_CHARS: usize = 80;
+
+/// Markdown source: user text that passed through [`Md::text`] once, or
+/// markup written by this module.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Md(String);
+
+impl Md {
+    /// Plain text as inline Markdown: every inline syntax character
+    /// escaped, each run of line breaks one `<br>`, lines trimmed, control
+    /// characters as spaces. Safe anywhere a block has already started — a
+    /// table cell, a heading, after other text.
+    pub(super) fn text(s: &str) -> Self {
+        Self::escaped(s, false)
     }
-    out
+
+    /// [`Md::text`] for text that opens a block — a list item's content —
+    /// where a leading `# `, `- `, `+ ` or `1. ` would start a heading or a
+    /// list of its own.
+    pub(super) fn block_text(s: &str) -> Self {
+        Self::escaped(s, true)
+    }
+
+    fn escaped(s: &str, block_start: bool) -> Self {
+        let mut out = String::with_capacity(s.len());
+        for line in s.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let first = out.is_empty();
+            if !first {
+                out.push_str("<br>");
+            }
+            escape_line(line, block_start && first, &mut out);
+        }
+        Self(out)
+    }
+
+    /// Markup written here, taken as is.
+    fn raw(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+
+    /// `[text](uri)`: the text escaped as text, the destination escaped for
+    /// a link destination.
+    fn link(uri: &str) -> Self {
+        let mut dest = String::with_capacity(uri.len());
+        for c in uri.chars() {
+            if matches!(c, '\\' | '(' | ')' | '<' | '>' | '|') {
+                dest.push('\\');
+            }
+            dest.push(if c.is_control() { ' ' } else { c });
+        }
+        Self(format!("[{}]({dest})", Self::text(uri)))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
-/// `[uri](uri)` for each ref, comma-separated; empty when there are none.
-fn ref_links(refs: &[String]) -> String {
-    refs.iter()
-        .map(|r| format!("[{0}]({0})", cell(r)))
-        .collect::<Vec<_>>()
-        .join(", ")
+impl fmt::Display for Md {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
-/// The description as the `-d` mode asks for it: the lede truncated to
-/// `width` for `short`, the whole text for `full`, nothing otherwise.
-fn description(desc: Option<&str>, mode: DescMode, width: usize) -> Option<String> {
+/// Escape one trimmed, non-empty line into `out`.
+///
+/// Inline syntax is escaped wherever it appears (`>` and `*` with it, which
+/// also covers a quote and a `*` list). With `block_start`, the markers that
+/// open a heading, a list or a thematic break are escaped at the front too.
+fn escape_line(line: &str, block_start: bool, out: &mut String) {
+    // `1.` / `1)` starts an ordered list; escape the delimiter.
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let ordered =
+        block_start && digits > 0 && matches!(line.as_bytes().get(digits), Some(b'.' | b')'));
+    let chars: Vec<char> = line.chars().collect();
+    let alnum = |i: Option<usize>| {
+        i.and_then(|i| chars.get(i))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
+    for (i, &c) in chars.iter().enumerate() {
+        // An `_` between two letters or digits can neither open nor close
+        // emphasis, so `in_progress` stays as written.
+        let intraword = c == '_' && alnum(i.checked_sub(1)) && alnum(Some(i + 1));
+        let syntax = (matches!(
+            c,
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~' | '&' | '!'
+        ) && !intraword)
+            || (block_start && i == 0 && matches!(c, '#' | '-' | '+'))
+            || (ordered && i == digits);
+        if syntax {
+            out.push('\\');
+        }
+        out.push(if c.is_control() { ' ' } else { c });
+    }
+}
+
+/// Each ref as a link, comma-separated; empty when there are none.
+fn ref_links(refs: &[String]) -> Md {
+    Md::raw(
+        refs.iter()
+            .map(|r| Md::link(r).0)
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
+/// The description as the `-d` mode asks for it: one line cut to
+/// [`LEDE_CHARS`] for `short`, the whole text for `full`, nothing otherwise.
+fn description(desc: Option<&str>, mode: DescMode) -> Option<Md> {
     let desc = desc?;
     match mode {
         DescMode::None => None,
-        DescMode::Short => Some(cell(&truncate(desc, width))),
-        DescMode::Full => Some(cell(desc)),
+        DescMode::Short => {
+            let one_line = desc.split_whitespace().collect::<Vec<_>>().join(" ");
+            Some(Md::text(&truncate(&one_line, LEDE_CHARS)))
+        }
+        DescMode::Full => Some(Md::text(desc)),
     }
 }
 
 /// A GFM table: header, alignment row (`numeric` columns right-aligned),
 /// rows. No trailing newline.
-fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<String>]) -> String {
+fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<Md>]) -> String {
     let mut lines = Vec::with_capacity(rows.len() + 2);
     lines.push(format!("| {} |", headers.join(" | ")));
     let align: Vec<&str> = (0..headers.len())
@@ -63,37 +154,44 @@ fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<String>]) -> String {
         .collect();
     lines.push(format!("|{}|", align.join("|")));
     for row in rows {
-        let cells: Vec<String> = row.iter().map(|c| cell(c)).collect();
+        let cells: Vec<&str> = row.iter().map(|c| c.0.as_str()).collect();
         lines.push(format!("| {} |", cells.join(" | ")));
     }
     lines.join("\n")
 }
 
+/// Plain cells as table cells.
+fn texts(cells: Vec<String>) -> Vec<Md> {
+    cells.iter().map(|c| Md::text(c)).collect()
+}
+
 /// The concept tree as a nested bullet list, two spaces per level.
-fn tree_list(out: &mut String, nodes: &[ConceptNode], depth: usize, mode: DescMode, width: usize) {
+fn tree_list(out: &mut String, nodes: &[ConceptNode], depth: usize, mode: DescMode) {
     for node in nodes {
         let indent = "  ".repeat(depth);
-        out.push_str(&format!("{indent}- {} {{{}}}", cell(&node.name), node.id));
-        if let Some(desc) = description(node.description.as_deref(), mode, width) {
-            out.push_str(" — ");
-            out.push_str(&desc);
+        out.push_str(&format!(
+            "{indent}- {} {{{}}}",
+            Md::block_text(&node.name),
+            node.id
+        ));
+        if let Some(desc) = description(node.description.as_deref(), mode) {
+            out.push_str(&format!(" — {desc}"));
         }
         if !node.refs.is_empty() {
-            out.push_str(" · ");
-            out.push_str(&ref_links(&node.refs));
+            out.push_str(&format!(" · {}", ref_links(&node.refs)));
         }
         out.push('\n');
-        tree_list(out, &node.children, depth + 1, mode, width);
+        tree_list(out, &node.children, depth + 1, mode);
     }
 }
 
 /// `# Concepts` and the tree — the `concept tree` document.
-pub fn concept_tree(nodes: &[ConceptNode], mode: DescMode, width: usize) -> String {
+pub fn concept_tree(nodes: &[ConceptNode], mode: DescMode) -> String {
     let mut out = String::from("# Concepts\n\n");
     if nodes.is_empty() {
         out.push_str("_No concepts._\n");
     } else {
-        tree_list(&mut out, nodes, 0, mode, width);
+        tree_list(&mut out, nodes, 0, mode);
     }
     out
 }
@@ -123,11 +221,12 @@ impl TaskColumns {
         h
     }
 
-    fn cells(&self, row: &TaskRow, mode: DescMode, width: usize) -> Vec<String> {
+    fn cells(&self, row: &TaskRow, mode: DescMode) -> Vec<Md> {
         let mut cells = row_cells(row);
         cells.push(join_ids(&row.concepts));
+        let mut cells = texts(cells);
         if self.description {
-            cells.push(description(row.description.as_deref(), mode, width).unwrap_or_default());
+            cells.push(description(row.description.as_deref(), mode).unwrap_or_default());
         }
         if self.refs {
             cells.push(ref_links(&row.refs));
@@ -137,25 +236,32 @@ impl TaskColumns {
 }
 
 /// One task table over `rows`.
-fn task_table(rows: &[TaskRow], cols: &TaskColumns, mode: DescMode, width: usize) -> String {
-    let body: Vec<Vec<String>> = rows.iter().map(|r| cols.cells(r, mode, width)).collect();
+fn task_table(rows: &[TaskRow], cols: &TaskColumns, mode: DescMode) -> String {
+    let body: Vec<Vec<Md>> = rows.iter().map(|r| cols.cells(r, mode)).collect();
     table(&cols.headers(), &[0], &body)
 }
 
-fn footer(out: &mut String, hidden: &mindtask::report::Hidden) {
+/// An italic line of plain text.
+fn note(out: &mut String, text: &str) {
+    let text = Md::text(text);
+    if !text.is_empty() {
+        out.push_str(&format!("\n_{text}_\n"));
+    }
+}
+
+fn footer(out: &mut String, hidden: &Hidden) {
     if let Some(f) = hidden_footer(hidden) {
-        out.push_str(&format!("\n_{f}_\n"));
+        note(out, &f);
     }
 }
 
 /// `# Project report` — the tree, then one table per concept group.
 pub fn report(project: &Project, report: &Report, mode: DescMode) -> String {
-    let width = resolve_wrap_width(project);
     let mut out = String::from("# Project report\n\n## Concepts\n\n");
     if report.concepts.is_empty() {
         out.push_str("_No concepts._\n");
     } else {
-        tree_list(&mut out, &report.concepts, 0, mode, width);
+        tree_list(&mut out, &report.concepts, 0, mode);
     }
     out.push_str("\n## Tasks\n\n");
     if project.tasks.is_empty() {
@@ -170,8 +276,8 @@ pub fn report(project: &Project, report: &Report, mode: DescMode) -> String {
             if i > 0 {
                 out.push('\n');
             }
-            out.push_str(&format!("### {}\n\n", cell(&group.title)));
-            out.push_str(&task_table(&group.tasks, &cols, mode, width));
+            out.push_str(&format!("### {}\n\n", Md::text(&group.title)));
+            out.push_str(&task_table(&group.tasks, &cols, mode));
             out.push('\n');
         }
     }
@@ -181,7 +287,6 @@ pub fn report(project: &Project, report: &Report, mode: DescMode) -> String {
 
 /// `# Tasks` — the flat table of `task ls`.
 pub fn task_listing(project: &Project, listing: &TaskListing, mode: DescMode) -> String {
-    let width = resolve_wrap_width(project);
     let mut out = String::from("# Tasks\n\n");
     if project.tasks.is_empty() {
         out.push_str("_No tasks._\n");
@@ -191,14 +296,14 @@ pub fn task_listing(project: &Project, listing: &TaskListing, mode: DescMode) ->
         out.push_str("_No tasks in the selected states._\n");
     } else {
         let cols = TaskColumns::for_rows(listing.tasks.iter(), mode);
-        out.push_str(&task_table(&listing.tasks, &cols, mode, width));
+        out.push_str(&task_table(&listing.tasks, &cols, mode));
         out.push('\n');
     }
     footer(&mut out, &listing.hidden);
     out
 }
 
-/// `# Schedule` — the CPM table, project duration, critical path.
+/// `# Schedule` — the CPM table, project duration, critical chains, basis.
 pub fn schedule(project: &Project, view: &ScheduleView) -> String {
     let mut out = String::from("# Schedule\n\n");
     if project.tasks.is_empty() {
@@ -207,28 +312,22 @@ pub fn schedule(project: &Project, view: &ScheduleView) -> String {
     }
     if !view.has_durations() {
         out.push_str(
-            "_No task durations set — nothing to schedule. \
+            "_No task has a duration above zero — nothing to schedule. \
              Add estimates with `mindtask task edit <ID> --duration <DAYS>`._\n",
         );
         return out;
     }
-    let rows: Vec<Vec<String>> = view
+    let rows: Vec<Vec<Md>> = view
         .tasks
         .iter()
         .map(|r| {
-            vec![
-                r.id.to_string(),
-                r.name.clone(),
-                fmt_days(r.duration),
-                fmt_days(r.earliest_start),
-                fmt_days(r.earliest_finish),
-                fmt_days(r.slack),
-                if r.critical {
-                    "✓".to_string()
-                } else {
-                    String::new()
-                },
-            ]
+            let mut cells = schedule_cells(r);
+            cells[6] = if r.critical {
+                "✓".into()
+            } else {
+                String::new()
+            };
+            texts(cells)
         })
         .collect();
     out.push_str(&table(
@@ -242,14 +341,18 @@ pub fn schedule(project: &Project, view: &ScheduleView) -> String {
         "\n\n**Project duration:** {} days\n",
         fmt_days(view.duration)
     ));
-    if !view.critical_path.is_empty() {
-        let names: Vec<String> = view
-            .critical_path
-            .iter()
-            .filter_map(|id| project.get_task(*id).map(|t| cell(&t.name)))
-            .collect();
-        out.push_str(&format!("\n**Critical path:** {}\n", names.join(" → ")));
+    let chains = chain_lines(project, view);
+    match chains.as_slice() {
+        [] => {}
+        [one] => out.push_str(&format!("\n**Critical chain:** {}\n", Md::text(one))),
+        many => {
+            out.push_str("\n**Critical chains:**\n\n");
+            for line in many {
+                out.push_str(&format!("- {}\n", Md::block_text(line)));
+            }
+        }
     }
+    note(&mut out, &basis_note(view));
     out
 }
 
@@ -259,16 +362,49 @@ mod tests {
     use mindtask::model::id::{ConceptId, TaskId};
     use mindtask::model::task::TaskState;
 
-    #[test]
-    fn cell_escapes_pipes_and_breaks_lines() {
-        assert_eq!(cell("a | b"), "a \\| b");
-        assert_eq!(cell("one\ntwo\n\nthree "), "one<br>two<br>three");
-        assert_eq!(cell(""), "");
+    fn md(s: &str) -> String {
+        Md::text(s).0
     }
 
     #[test]
-    fn table_aligns_numeric_columns_right() {
-        let t = table(&["ID", "Name"], &[0], &[vec!["1".into(), "x|y".into()]]);
+    fn text_escapes_syntax_once_and_breaks_lines() {
+        assert_eq!(md("a | b"), "a \\| b");
+        assert_eq!(md("a \\| b"), "a \\\\\\| b");
+        assert_eq!(md("one\ntwo\n\nthree "), "one<br>two<br>three");
+        assert_eq!(md(""), "");
+        assert_eq!(md("<b>&amp;</b>"), "\\<b\\>\\&amp;\\</b\\>");
+        assert_eq!(
+            md("*x* _y_ `z` [l](u) ~s~"),
+            "\\*x\\* \\_y\\_ \\`z\\` \\[l\\](u) \\~s\\~"
+        );
+    }
+
+    #[test]
+    fn leading_block_markers_are_escaped_where_a_block_starts() {
+        let md = |s: &str| Md::block_text(s).0;
+        assert_eq!(super::Md::text("- x").0, "- x");
+        assert_eq!(md("# h"), "\\# h");
+        assert_eq!(md("- item"), "\\- item");
+        assert_eq!(md("+ item"), "\\+ item");
+        assert_eq!(md("> quote"), "\\> quote");
+        assert_eq!(md("12. x"), "12\\. x");
+        assert_eq!(md("3) x"), "3\\) x");
+        assert_eq!(md("C# 2.0 - a"), "C# 2.0 - a");
+    }
+
+    #[test]
+    fn links_escape_their_destination() {
+        assert_eq!(Md::link("a.md").0, "[a.md](a.md)");
+        assert_eq!(Md::link("a_(b).md").0, "[a\\_(b).md](a_\\(b\\).md)");
+    }
+
+    #[test]
+    fn table_aligns_numeric_columns_right_and_does_not_escape_again() {
+        let t = table(
+            &["ID", "Name"],
+            &[0],
+            &[texts(vec!["1".into(), "x|y".into()])],
+        );
         assert_eq!(t, "| ID | Name |\n|---:|---|\n| 1 | x\\|y |");
     }
 
@@ -287,15 +423,23 @@ mod tests {
                 children: vec![],
             }],
         }];
-        let md = concept_tree(&nodes, DescMode::Full, 80);
+        let md = concept_tree(&nodes, DescMode::Full);
         assert_eq!(
             md,
             "# Concepts\n\n- Root {1} — Top<br>level · [a.md](a.md)\n  - Child {2}\n"
         );
-        let short = concept_tree(&nodes, DescMode::Short, 4);
-        assert!(short.contains("— Top…"), "{short}");
-        let none = concept_tree(&nodes, DescMode::None, 80);
+        let short = concept_tree(&nodes, DescMode::Short);
+        assert!(short.contains("— Top level ·"), "{short}");
+        let none = concept_tree(&nodes, DescMode::None);
         assert!(!none.contains("—"), "{none}");
+    }
+
+    #[test]
+    fn the_short_description_has_a_fixed_length() {
+        let long = "word ".repeat(40);
+        let d = description(Some(&long), DescMode::Short).unwrap();
+        assert_eq!(d.0.chars().count(), LEDE_CHARS);
+        assert!(d.0.ends_with('…'));
     }
 
     #[test]
@@ -313,7 +457,7 @@ mod tests {
         };
         let plain = TaskColumns::for_rows([&row].into_iter(), DescMode::None);
         assert_eq!(plain.headers().len(), 6);
-        assert_eq!(plain.cells(&row, DescMode::None, 80).len(), 6);
+        assert_eq!(plain.cells(&row, DescMode::None).len(), 6);
         let with_desc = TaskColumns::for_rows([&row].into_iter(), DescMode::Full);
         assert_eq!(with_desc.headers().last(), Some(&"Description"));
         let with_refs = TaskRow {
@@ -322,9 +466,6 @@ mod tests {
         };
         let cols = TaskColumns::for_rows([&with_refs].into_iter(), DescMode::Short);
         assert_eq!(cols.headers().len(), 8);
-        assert_eq!(
-            cols.cells(&with_refs, DescMode::Short, 80)[7],
-            "[x.md](x.md)"
-        );
+        assert_eq!(cols.cells(&with_refs, DescMode::Short)[7].0, "[x.md](x.md)");
     }
 }

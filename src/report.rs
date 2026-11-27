@@ -25,6 +25,38 @@ pub const UNLINKED: &str = "(no concept)";
 /// Separator between the concepts on a group title's breadcrumb path.
 pub const CRUMB_SEP: &str = " › ";
 
+/// The `schema` value of each JSON document. A key is added without a
+/// change here; a key removed or changed in meaning bumps the number.
+pub mod schema {
+    /// [`Report`](super::Report).
+    pub const REPORT: &str = "mindtask.report.v1";
+    /// [`TaskListing`](super::TaskListing).
+    pub const TASK_LIST: &str = "mindtask.task-list.v1";
+    /// [`ConceptTree`](super::ConceptTree).
+    pub const CONCEPT_TREE: &str = "mindtask.concept-tree.v1";
+    /// [`ScheduleView`](super::ScheduleView).
+    pub const SCHEDULE: &str = "mindtask.schedule.v1";
+}
+
+/// The `concept tree` document: the forest under one key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConceptTree {
+    /// Always [`schema::CONCEPT_TREE`].
+    pub schema: &'static str,
+    pub concepts: Vec<ConceptNode>,
+}
+
+impl ConceptTree {
+    /// The tree under `root`, or the whole forest; `None` when `root` names
+    /// no concept.
+    pub fn build(project: &Project, root: Option<ConceptId>) -> Option<Self> {
+        Some(Self {
+            schema: schema::CONCEPT_TREE,
+            concepts: concept_tree(project, root)?,
+        })
+    }
+}
+
 /// One concept with its subtree, in sibling order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ConceptNode {
@@ -166,6 +198,8 @@ pub struct TaskGroup {
 /// grouped under its primary concept in tree order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
+    /// Always [`schema::REPORT`].
+    pub schema: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timezone: Option<String>,
     /// The states the listing shows (the resolved `--state` filter).
@@ -191,6 +225,7 @@ impl Report {
             })
             .collect();
         Self {
+            schema: schema::REPORT,
             timezone: project.timezone.clone(),
             states: states.to_vec(),
             concepts: concept_tree(project, None).unwrap_or_default(),
@@ -208,6 +243,8 @@ impl Report {
 /// The flat, ID-ordered listing of `task ls`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TaskListing {
+    /// Always [`schema::TASK_LIST`].
+    pub schema: &'static str,
     pub states: Vec<TaskState>,
     pub tasks: Vec<TaskRow>,
     pub hidden: Hidden,
@@ -217,6 +254,7 @@ impl TaskListing {
     pub fn build(project: &Project, states: &[TaskState]) -> Self {
         let (shown, hidden) = split_by_state(project, states);
         Self {
+            schema: schema::TASK_LIST,
             states: states.to_vec(),
             tasks: shown
                 .iter()
@@ -305,7 +343,11 @@ pub fn breadcrumb(project: &Project, id: ConceptId) -> String {
 pub struct ScheduleRow {
     pub id: TaskId,
     pub name: String,
+    /// Days; `0` for an unestimated task.
     pub duration: f64,
+    /// Whether the task carries a duration; an unestimated task takes no
+    /// time and is never critical.
+    pub estimated: bool,
     pub earliest_start: f64,
     pub earliest_finish: f64,
     pub latest_start: f64,
@@ -314,14 +356,37 @@ pub struct ScheduleRow {
     pub critical: bool,
 }
 
+/// What a schedule is computed from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// The plan from dependencies and durations alone, as if nothing had
+    /// started: task state, due dates and today's date are not used.
+    Baseline,
+}
+
 /// The CPM schedule as `schedule` shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScheduleView {
-    /// Project length in days; `0` when no task carries a duration.
+    /// Always [`schema::SCHEDULE`].
+    pub schema: &'static str,
+    /// Always [`Basis::Baseline`] for now.
+    pub basis: Basis,
+    /// Project length in days; `0` when no task carries a positive duration.
     pub duration: f64,
-    /// Critical tasks in topological order — always the full path, even
+    /// Tasks with a duration (an explicit `0` counts), project-wide.
+    pub estimated: usize,
+    /// Tasks without one, project-wide.
+    pub unestimated: usize,
+    /// Critical tasks in topological order — always all of them, even
     /// when `tasks` was narrowed to the critical ones.
     pub critical_path: Vec<TaskId>,
+    /// Each longest chain, start to end; see
+    /// [`Schedule::critical_chains`](crate::graph::schedule::Schedule::critical_chains).
+    pub critical_chains: Vec<Vec<TaskId>>,
+    /// Whether `critical_chains` stops at
+    /// [`MAX_CHAINS`](crate::graph::schedule::MAX_CHAINS).
+    pub critical_chains_truncated: bool,
     /// Rows in project order; only the critical ones when `critical_only`.
     pub tasks: Vec<ScheduleRow>,
 }
@@ -342,6 +407,7 @@ impl ScheduleView {
                     .map(|t| t.name.clone())
                     .unwrap_or_default(),
                 duration: st.duration,
+                estimated: st.estimated,
                 earliest_start: st.earliest_start,
                 earliest_finish: st.earliest_finish,
                 latest_start: st.latest_start,
@@ -350,15 +416,23 @@ impl ScheduleView {
                 critical: st.critical,
             })
             .collect();
+        let unestimated = sched.unestimated();
         Ok(Self {
+            schema: schema::SCHEDULE,
+            basis: Basis::Baseline,
             duration: sched.duration,
+            estimated: sched.tasks.len() - unestimated,
+            unestimated,
             critical_path: sched.critical_path().to_vec(),
+            critical_chains: sched.critical_chains().to_vec(),
+            critical_chains_truncated: sched.chains_truncated(),
             tasks,
         })
     }
 
-    /// Whether any task carries a duration — the text renderer prints a hint
-    /// instead of an all-zero table when none does.
+    /// Whether the project has a length — some task carries a positive
+    /// duration. Without one there is nothing to schedule and no task is
+    /// critical; the renderers say so instead of printing an all-zero table.
     pub fn has_durations(&self) -> bool {
         self.duration.abs() >= 1e-9
     }

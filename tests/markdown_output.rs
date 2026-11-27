@@ -103,9 +103,9 @@ fn descriptions_and_refs_become_columns() {
     assert!(!md.contains("hidden:"), "{md}");
 
     let short = stdout(dir.path(), &["task", "ls", "--format", "md", "-d=short"]);
-    // wrap_width 40 → the lede is cut at 40 scalars with an ellipsis.
+    // The lede is the text on one line, cut at a fixed length (not wrap_width).
     assert!(
-        short.contains("| Two lines.<br>Second one, which is rather … |"),
+        short.contains("| Two lines. Second one, which is rather long for a lede. |"),
         "{short}"
     );
 }
@@ -131,7 +131,7 @@ fn markdown_alias_and_other_documents() {
     );
     assert!(
         sched.contains(
-            "\n**Project duration:** 5 days\n\n**Critical path:** design → build \\| ship\n"
+            "\n**Project duration:** 5 days\n\n**Critical chain:** design {1} → build \\| ship {2}\n"
         ),
         "{sched}"
     );

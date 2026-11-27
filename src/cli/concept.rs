@@ -7,7 +7,7 @@ use mindtask::model::concept::Concept;
 use mindtask::model::id::{ConceptId, TaskId};
 use mindtask::model::project::{Placement, Project};
 use mindtask::model::reference::RefOwner;
-use mindtask::report::{Hidden, concept_tree};
+use mindtask::report::{ConceptTree, Hidden};
 
 use super::format::{OutputFormat, print_json};
 use super::reference::print_refs;
@@ -267,19 +267,18 @@ pub fn tree(
     if format == OutputFormat::Text {
         return tree_text(project, root_id, show_desc);
     }
-    let nodes = concept_tree(project, root_id).ok_or_else(|| {
+    let tree = ConceptTree::build(project, root_id).ok_or_else(|| {
         anyhow::anyhow!(
             "concept {} not found",
             root_id.expect("a missing root is always a named one")
         )
     })?;
     match format {
-        OutputFormat::Json => print_json(&serde_json::json!({ "concepts": nodes })),
+        OutputFormat::Json => print_json(&tree),
         OutputFormat::Md => {
-            let width = resolve_wrap_width(project);
             say_raw!(
                 "{}",
-                super::markdown::concept_tree(&nodes, show_desc, width)
+                super::markdown::concept_tree(&tree.concepts, show_desc)
             );
             Ok(())
         }
