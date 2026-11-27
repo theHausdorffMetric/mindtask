@@ -72,6 +72,13 @@ not published; it ships here. File format unchanged.
   randomized model test; the CLI never saved such a half-edit, library
   callers could see one.
 
+### Added
+- **`mindtask skill print | install [--dir DIR] | check [--dir DIR]`** (F27):
+  the agent skill is compiled into the binary, which prints it, installs it as
+  `<DIR>/mindtask/SKILL.md` (default `~/.claude/skills`, written atomically),
+  and checks an installed copy: missing or different exits 3 and names the
+  version it documents. The skill file is now part of the package.
+
 ### Changed
 - **A command saves only when it changed the project** (A2, S6 of the 0.9.0
   review). The project is loaded in one place and saved in one place, if and

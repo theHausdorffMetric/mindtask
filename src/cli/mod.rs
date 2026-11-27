@@ -12,6 +12,7 @@ mod render;
 mod report;
 mod schedule;
 mod search;
+mod skill;
 mod state_filter;
 mod task;
 
@@ -166,6 +167,9 @@ enum Command {
     /// Manage project configuration
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Print, install, or check the agent skill that documents this binary
+    #[command(subcommand)]
+    Skill(SkillCommand),
 }
 
 impl Command {
@@ -177,6 +181,7 @@ impl Command {
     fn may_write(&self) -> bool {
         match self {
             Command::Init { .. }
+            | Command::Skill(_)
             | Command::Report { .. }
             | Command::Schedule { .. }
             | Command::Validate
@@ -481,6 +486,24 @@ fn ref_owner(task: Option<TaskId>, concept: Option<ConceptId>) -> RefOwner {
 }
 
 #[derive(Subcommand)]
+enum SkillCommand {
+    /// Print the skill bundled with this binary
+    Print,
+    /// Install the bundled skill as <DIR>/mindtask/SKILL.md
+    Install {
+        /// Skills directory (default: ~/.claude/skills)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Check that the installed skill matches this binary (exit 3 if not)
+    Check {
+        /// Skills directory (default: ~/.claude/skills)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
 enum ConfigCommand {
     /// Get or set the project timezone
     Timezone {
@@ -627,8 +650,19 @@ fn dispatch() -> Result<()> {
     let Cli { file, command } = Cli::parse();
     let file = file.as_deref();
 
-    if let Command::Init { timezone } = command {
-        return project::init(file, timezone);
+    match command {
+        Command::Init { timezone } => return project::init(file, timezone),
+        Command::Skill(cmd) => {
+            return match cmd {
+                SkillCommand::Print => {
+                    skill::print();
+                    Ok(())
+                }
+                SkillCommand::Install { dir } => skill::install(dir),
+                SkillCommand::Check { dir } => skill::check(dir),
+            };
+        }
+        _ => {}
     }
     let path = resolve_project_file(file)?;
     // Input first: the load-to-save window must not include the time a
@@ -676,7 +710,9 @@ fn execute(
     graph: Option<mindtask::import::GraphInput>,
 ) -> Result<()> {
     match command {
-        Command::Init { .. } => unreachable!("init is handled before loading"),
+        Command::Init { .. } | Command::Skill(_) => {
+            unreachable!("handled before loading a project")
+        }
         Command::Report {
             description,
             state,

@@ -68,6 +68,9 @@ mindtask config timezone --show         # Show the current timezone
 mindtask config wrap-width [<COLS>]     # Get or set the description wrap width
 mindtask config wrap-width --clear      # Revert to terminal-width auto-detection
 mindtask report [-d|--description[=short|full]] [--state <STATE,...>] [--format text|md|json]  # Whole project: concept tree + tasks grouped by concept, in tree order
+mindtask skill print                    # Print the agent skill bundled with this binary
+mindtask skill install [--dir <DIR>]    # Install it as <DIR>/mindtask/SKILL.md (default ~/.claude/skills)
+mindtask skill check [--dir <DIR>]      # Exit 3 if the installed skill is missing or stale
 ```
 
 Any command accepts the global `-f`/`--file <PATH>` flag to target a specific project file instead of searching from the current directory.

@@ -74,6 +74,9 @@ mindtask validate                     # Check file integrity + that every relati
 mindtask config timezone [TZ]         # Get/set timezone (--show to display)
 mindtask config wrap-width [COLS]     # Get/set description wrap width (--show to display, --clear to auto-detect)
 mindtask report [-d[=short|full]] [--state <STATE,...>] [--format text|md|json]  # Whole project: concept tree + tasks grouped by concept in tree order; -d adds descriptions to both halves
+mindtask skill print                  # Print this skill, as bundled with the binary
+mindtask skill install [--dir <DIR>]  # Install it as <DIR>/mindtask/SKILL.md (default ~/.claude/skills)
+mindtask skill check [--dir <DIR>]    # Exit 3 if the installed skill is missing or differs from the binary's
 ```
 
 ### Concepts (tree structure)
@@ -345,6 +348,7 @@ timezone <IANA>` repairs it.
 ## Workflow tips
 
 - Always `mindtask init` before other commands — it creates `.mindtask.json`.
+- `mindtask skill check` tells whether this skill matches the installed binary; if it reports the skill stale, `mindtask skill install` (or reading `mindtask skill print`) gives the current one.
 - Build the concept tree first, then add tasks, linking them at creation with `task add --concept <ID>` (repeatable) instead of a separate `link` step.
 - Cite the page a task or concept is grounded in with `--ref <PATH>` at creation or `ref add` later, rather than only naming it in the description: `validate` checks refs, prose it cannot. After renaming a cited page, `ref mv <OLD> <NEW>` fixes every citation.
 - `add` commands echo the new ID (`Added task 1 "..."`); capture it from that output instead of re-running `search`/`ls`.
