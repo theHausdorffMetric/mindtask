@@ -507,19 +507,25 @@ impl Project {
         description: Option<Option<String>>,
         duration: Option<Option<f64>>,
     ) -> Result<()> {
+        // Validate every input before touching the task, so a refused edit
+        // leaves it exactly as it was.
+        let name = name.map(|n| validate_name(&n)).transpose()?;
+        let duration = duration
+            .map(|d| d.map(validate_duration).transpose())
+            .transpose()?;
         let task = self
             .tasks
             .iter_mut()
             .find(|t| t.id == id)
             .ok_or(ProjectError::TaskNotFound(id))?;
         if let Some(n) = name {
-            task.name = validate_name(&n)?;
+            task.name = n;
         }
         if let Some(d) = description {
             task.description = blank_as_none(d);
         }
         if let Some(d) = duration {
-            task.duration = d.map(validate_duration).transpose()?;
+            task.duration = d;
         }
         Ok(())
     }

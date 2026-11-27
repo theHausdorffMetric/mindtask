@@ -1,0 +1,1399 @@
+{
+  "version": 2,
+  "timezone": "Europe/Zurich",
+  "concepts": [
+    {
+      "id": 1,
+      "name": "Knowledge stack",
+      "description": "Top-level area: Knowledge stack."
+    },
+    {
+      "id": 2,
+      "name": "Knowledge stack / part 1",
+      "description": "Sub-area 1 of Knowledge stack, with its own tasks.",
+      "parent": 1
+    },
+    {
+      "id": 3,
+      "name": "Knowledge stack / part 1.1",
+      "parent": 2
+    },
+    {
+      "id": 4,
+      "name": "Knowledge stack / part 1.2",
+      "parent": 2
+    },
+    {
+      "id": 5,
+      "name": "Knowledge stack / part 2",
+      "description": "Sub-area 2 of Knowledge stack, with its own tasks.",
+      "parent": 1
+    },
+    {
+      "id": 6,
+      "name": "Knowledge stack / part 2.1",
+      "parent": 5
+    },
+    {
+      "id": 7,
+      "name": "Knowledge stack / part 2.2",
+      "parent": 5
+    },
+    {
+      "id": 8,
+      "name": "Knowledge stack / part 3",
+      "description": "Sub-area 3 of Knowledge stack, with its own tasks.",
+      "parent": 1
+    },
+    {
+      "id": 9,
+      "name": "Knowledge stack / part 3.1",
+      "parent": 8
+    },
+    {
+      "id": 10,
+      "name": "Knowledge stack / part 3.2",
+      "parent": 8
+    },
+    {
+      "id": 11,
+      "name": "Homelab",
+      "description": "Top-level area: Homelab."
+    },
+    {
+      "id": 12,
+      "name": "Homelab / part 1",
+      "description": "Sub-area 1 of Homelab, with its own tasks.",
+      "parent": 11
+    },
+    {
+      "id": 13,
+      "name": "Homelab / part 1.1",
+      "parent": 12
+    },
+    {
+      "id": 14,
+      "name": "Homelab / part 1.2",
+      "parent": 12
+    },
+    {
+      "id": 15,
+      "name": "Homelab / part 2",
+      "description": "Sub-area 2 of Homelab, with its own tasks.",
+      "parent": 11
+    },
+    {
+      "id": 16,
+      "name": "Homelab / part 2.1",
+      "parent": 15
+    },
+    {
+      "id": 17,
+      "name": "Homelab / part 2.2",
+      "parent": 15
+    },
+    {
+      "id": 18,
+      "name": "Homelab / part 3",
+      "description": "Sub-area 3 of Homelab, with its own tasks.",
+      "parent": 11
+    },
+    {
+      "id": 19,
+      "name": "Homelab / part 3.1",
+      "parent": 18
+    },
+    {
+      "id": 20,
+      "name": "Homelab / part 3.2",
+      "parent": 18
+    },
+    {
+      "id": 21,
+      "name": "Published crates",
+      "description": "Top-level area: Published crates."
+    },
+    {
+      "id": 22,
+      "name": "Published crates / part 1",
+      "description": "Sub-area 1 of Published crates, with its own tasks.",
+      "parent": 21
+    },
+    {
+      "id": 23,
+      "name": "Published crates / part 1.1",
+      "parent": 22
+    },
+    {
+      "id": 24,
+      "name": "Published crates / part 1.2",
+      "parent": 22
+    },
+    {
+      "id": 25,
+      "name": "Published crates / part 2",
+      "description": "Sub-area 2 of Published crates, with its own tasks.",
+      "parent": 21
+    },
+    {
+      "id": 26,
+      "name": "Published crates / part 2.1",
+      "parent": 25
+    },
+    {
+      "id": 27,
+      "name": "Published crates / part 2.2",
+      "parent": 25
+    },
+    {
+      "id": 28,
+      "name": "Published crates / part 3",
+      "description": "Sub-area 3 of Published crates, with its own tasks.",
+      "parent": 21
+    },
+    {
+      "id": 29,
+      "name": "Published crates / part 3.1",
+      "parent": 28
+    },
+    {
+      "id": 30,
+      "name": "Published crates / part 3.2",
+      "parent": 28
+    },
+    {
+      "id": 31,
+      "name": "Agents",
+      "description": "Top-level area: Agents."
+    },
+    {
+      "id": 32,
+      "name": "Agents / part 1",
+      "description": "Sub-area 1 of Agents, with its own tasks.",
+      "parent": 31
+    },
+    {
+      "id": 33,
+      "name": "Agents / part 1.1",
+      "parent": 32
+    },
+    {
+      "id": 34,
+      "name": "Agents / part 1.2",
+      "parent": 32
+    },
+    {
+      "id": 35,
+      "name": "Agents / part 2",
+      "description": "Sub-area 2 of Agents, with its own tasks.",
+      "parent": 31
+    },
+    {
+      "id": 36,
+      "name": "Agents / part 2.1",
+      "parent": 35
+    },
+    {
+      "id": 37,
+      "name": "Agents / part 2.2",
+      "parent": 35
+    },
+    {
+      "id": 38,
+      "name": "Agents / part 3",
+      "description": "Sub-area 3 of Agents, with its own tasks.",
+      "parent": 31
+    },
+    {
+      "id": 39,
+      "name": "Agents / part 3.1",
+      "parent": 38
+    },
+    {
+      "id": 40,
+      "name": "Agents / part 3.2",
+      "parent": 38
+    },
+    {
+      "id": 41,
+      "name": "Finance",
+      "description": "Top-level area: Finance."
+    },
+    {
+      "id": 42,
+      "name": "Finance / part 1",
+      "description": "Sub-area 1 of Finance, with its own tasks.",
+      "parent": 41
+    },
+    {
+      "id": 43,
+      "name": "Finance / part 1.1",
+      "parent": 42
+    },
+    {
+      "id": 44,
+      "name": "Finance / part 1.2",
+      "parent": 42
+    },
+    {
+      "id": 45,
+      "name": "Finance / part 2",
+      "description": "Sub-area 2 of Finance, with its own tasks.",
+      "parent": 41
+    },
+    {
+      "id": 46,
+      "name": "Finance / part 2.1",
+      "parent": 45
+    },
+    {
+      "id": 47,
+      "name": "Finance / part 2.2",
+      "parent": 45
+    },
+    {
+      "id": 48,
+      "name": "Finance / part 3",
+      "description": "Sub-area 3 of Finance, with its own tasks.",
+      "parent": 41
+    },
+    {
+      "id": 49,
+      "name": "Finance / part 3.1",
+      "parent": 48
+    },
+    {
+      "id": 50,
+      "name": "Finance / part 3.2",
+      "parent": 48
+    }
+  ],
+  "tasks": [
+    {
+      "id": 1,
+      "name": "Tracker task 1",
+      "description": "Done 2026-02-02: step 1 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        32
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Tracker task 2",
+      "description": "Done 2026-03-03: step 2 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        20
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Tracker task 3",
+      "description": "Done 2026-04-04: step 3 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        7
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Tracker task 4",
+      "description": "Done 2026-05-05: step 4 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Tracker task 5",
+      "description": "Done 2026-06-06: step 5 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        16
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Tracker task 6",
+      "description": "Done 2026-07-07: step 6 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        23
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Tracker task 7",
+      "description": "Open question for step 7 — waiting on a decision; no date yet. Paths: docs/plan-7.md, `just gate`.",
+      "state": "todo",
+      "concepts": [
+        15
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Tracker task 8",
+      "description": "Open question for step 8 — waiting on a decision; no date yet. Paths: docs/plan-8.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        34
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Tracker task 9",
+      "description": "Open question for step 9 — waiting on a decision; no date yet. Paths: docs/plan-9.md, `just gate`.",
+      "state": "done",
+      "depends_on": [
+        6
+      ],
+      "concepts": [
+        24
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Tracker task 10",
+      "description": "Done 2026-11-11: step 10 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        22
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Tracker task 11",
+      "description": "Done 2026-01-12: step 11 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        6
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Tracker task 12",
+      "description": "Done 2026-02-13: step 12 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        5
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Tracker task 13",
+      "description": "Done 2026-03-14: step 13 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        23
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Tracker task 14",
+      "description": "Done 2026-04-15: step 14 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        2
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Tracker task 15",
+      "description": "Done 2026-05-16: step 15 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        6
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Tracker task 16",
+      "description": "Done 2026-06-17: step 16 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        30
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Tracker task 17",
+      "description": "Open question for step 17 — waiting on a decision; no date yet. Paths: docs/plan-17.md, `just gate`.",
+      "state": "done",
+      "due": "2026-07-18T17:00:00+02:00[Europe/Zurich]",
+      "concepts": [
+        38
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Tracker task 18",
+      "description": "Open question for step 18 — waiting on a decision; no date yet. Paths: docs/plan-18.md, `just gate`.",
+      "state": "in_progress",
+      "depends_on": [
+        15
+      ],
+      "concepts": [
+        33
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Tracker task 19",
+      "description": "Open question for step 19 — waiting on a decision; no date yet. Paths: docs/plan-19.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        4
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Tracker task 20",
+      "description": "Done 2026-10-21: step 20 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Tracker task 21",
+      "description": "Done 2026-11-22: step 21 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        37
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Tracker task 22",
+      "description": "Done 2026-01-23: step 22 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        42
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Tracker task 23",
+      "description": "Done 2026-02-24: step 23 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        3
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Tracker task 24",
+      "description": "Done 2026-03-25: step 24 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        9
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Tracker task 25",
+      "description": "Done 2026-04-26: step 25 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        29
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Tracker task 26",
+      "description": "Done 2026-05-27: step 26 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        10
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Tracker task 27",
+      "description": "Open question for step 27 — waiting on a decision; no date yet. Paths: docs/plan-27.md, `just gate`.",
+      "state": "done",
+      "depends_on": [
+        24
+      ],
+      "concepts": [
+        27
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Tracker task 28",
+      "description": "Open question for step 28 — waiting on a decision; no date yet. Paths: docs/plan-28.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        10
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Tracker task 29",
+      "description": "Open question for step 29 — waiting on a decision; no date yet. Paths: docs/plan-29.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        14
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Tracker task 30",
+      "description": "Done 2026-09-03: step 30 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        8
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Tracker task 31",
+      "description": "Done 2026-10-04: step 31 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        42
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Tracker task 32",
+      "description": "Done 2026-11-05: step 32 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Tracker task 33",
+      "description": "Done 2026-01-06: step 33 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        8
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Tracker task 34",
+      "description": "Done 2026-02-07: step 34 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "due": "2026-02-07T17:00:00+01:00[Europe/Zurich]",
+      "concepts": [
+        46
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Tracker task 35",
+      "description": "Done 2026-03-08: step 35 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        36
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Tracker task 36",
+      "description": "Done 2026-04-09: step 36 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        33
+      ],
+      "concepts": [
+        8
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Tracker task 37",
+      "description": "Open question for step 37 — waiting on a decision; no date yet. Paths: docs/plan-37.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        13
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Tracker task 38",
+      "description": "Open question for step 38 — waiting on a decision; no date yet. Paths: docs/plan-38.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        33
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Tracker task 39",
+      "description": "Open question for step 39 — waiting on a decision; no date yet. Paths: docs/plan-39.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        6
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Tracker task 40",
+      "description": "Done 2026-08-13: step 40 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        25
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Tracker task 41",
+      "description": "Done 2026-09-14: step 41 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        16
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Tracker task 42",
+      "description": "Done 2026-10-15: step 42 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        11
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Tracker task 43",
+      "description": "Done 2026-11-16: step 43 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        37
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Tracker task 44",
+      "description": "Done 2026-01-17: step 44 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        40
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Tracker task 45",
+      "description": "Done 2026-02-18: step 45 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "depends_on": [
+        42
+      ],
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Tracker task 46",
+      "description": "Done 2026-03-19: step 46 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        32
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Tracker task 47",
+      "description": "Open question for step 47 — waiting on a decision; no date yet. Paths: docs/plan-47.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        21
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Tracker task 48",
+      "description": "Open question for step 48 — waiting on a decision; no date yet. Paths: docs/plan-48.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        30
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Tracker task 49",
+      "description": "Open question for step 49 — waiting on a decision; no date yet. Paths: docs/plan-49.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        40
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Tracker task 50",
+      "description": "Done 2026-07-23: step 50 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        35
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Tracker task 51",
+      "description": "Done 2026-08-24: step 51 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "due": "2026-08-24T17:00:00+02:00[Europe/Zurich]",
+      "concepts": [
+        26
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Tracker task 52",
+      "description": "Done 2026-09-25: step 52 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        19
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Tracker task 53",
+      "description": "Done 2026-10-26: step 53 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        33
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Tracker task 54",
+      "description": "Done 2026-11-27: step 54 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        51
+      ],
+      "concepts": [
+        15
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Tracker task 55",
+      "description": "Done 2026-01-28: step 55 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        17
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Tracker task 56",
+      "description": "Done 2026-02-01: step 56 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        24
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Tracker task 57",
+      "description": "Open question for step 57 — waiting on a decision; no date yet. Paths: docs/plan-57.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        18
+      ]
+    },
+    {
+      "id": 58,
+      "name": "Tracker task 58",
+      "description": "Open question for step 58 — waiting on a decision; no date yet. Paths: docs/plan-58.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        5
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Tracker task 59",
+      "description": "Open question for step 59 — waiting on a decision; no date yet. Paths: docs/plan-59.md, `just gate`.",
+      "state": "in_progress",
+      "concepts": [
+        25
+      ]
+    },
+    {
+      "id": 60,
+      "name": "Tracker task 60",
+      "description": "Done 2026-06-05: step 60 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        24
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Tracker task 61",
+      "description": "Done 2026-07-06: step 61 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        9
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Tracker task 62",
+      "description": "Done 2026-08-07: step 62 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        30
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Tracker task 63",
+      "description": "Done 2026-09-08: step 63 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        60
+      ],
+      "concepts": [
+        10
+      ]
+    },
+    {
+      "id": 64,
+      "name": "Tracker task 64",
+      "description": "Done 2026-10-09: step 64 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        41
+      ]
+    },
+    {
+      "id": 65,
+      "name": "Tracker task 65",
+      "description": "Done 2026-11-10: step 65 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        45
+      ]
+    },
+    {
+      "id": 66,
+      "name": "Tracker task 66",
+      "description": "Done 2026-01-11: step 66 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        38
+      ]
+    },
+    {
+      "id": 67,
+      "name": "Tracker task 67",
+      "description": "Open question for step 67 — waiting on a decision; no date yet. Paths: docs/plan-67.md, `just gate`.",
+      "state": "todo",
+      "concepts": [
+        19
+      ]
+    },
+    {
+      "id": 68,
+      "name": "Tracker task 68",
+      "description": "Open question for step 68 — waiting on a decision; no date yet. Paths: docs/plan-68.md, `just gate`.",
+      "state": "done",
+      "due": "2026-03-13T17:00:00+01:00[Europe/Zurich]",
+      "concepts": [
+        29
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Tracker task 69",
+      "description": "Open question for step 69 — waiting on a decision; no date yet. Paths: docs/plan-69.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        41
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Tracker task 70",
+      "description": "Done 2026-05-15: step 70 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        45
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Tracker task 71",
+      "description": "Done 2026-06-16: step 71 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        46
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Tracker task 72",
+      "description": "Done 2026-07-17: step 72 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        69
+      ],
+      "concepts": [
+        4
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Tracker task 73",
+      "description": "Done 2026-08-18: step 73 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        44
+      ]
+    },
+    {
+      "id": 74,
+      "name": "Tracker task 74",
+      "description": "Done 2026-09-19: step 74 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        34
+      ]
+    },
+    {
+      "id": 75,
+      "name": "Tracker task 75",
+      "description": "Done 2026-10-20: step 75 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        5
+      ]
+    },
+    {
+      "id": 76,
+      "name": "Tracker task 76",
+      "description": "Done 2026-11-21: step 76 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        29
+      ]
+    },
+    {
+      "id": 77,
+      "name": "Tracker task 77",
+      "description": "Open question for step 77 — waiting on a decision; no date yet. Paths: docs/plan-77.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        48
+      ]
+    },
+    {
+      "id": 78,
+      "name": "Tracker task 78",
+      "description": "Open question for step 78 — waiting on a decision; no date yet. Paths: docs/plan-78.md, `just gate`.",
+      "state": "in_progress",
+      "concepts": [
+        48
+      ]
+    },
+    {
+      "id": 79,
+      "name": "Tracker task 79",
+      "description": "Open question for step 79 — waiting on a decision; no date yet. Paths: docs/plan-79.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        48
+      ]
+    },
+    {
+      "id": 80,
+      "name": "Tracker task 80",
+      "description": "Done 2026-04-25: step 80 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        21
+      ]
+    },
+    {
+      "id": 81,
+      "name": "Tracker task 81",
+      "description": "Done 2026-05-26: step 81 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        78
+      ],
+      "concepts": [
+        21
+      ]
+    },
+    {
+      "id": 82,
+      "name": "Tracker task 82",
+      "description": "Done 2026-06-27: step 82 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        33
+      ]
+    },
+    {
+      "id": 83,
+      "name": "Tracker task 83",
+      "description": "Done 2026-07-28: step 83 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        10
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Tracker task 84",
+      "description": "Done 2026-08-01: step 84 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        37
+      ]
+    },
+    {
+      "id": 85,
+      "name": "Tracker task 85",
+      "description": "Done 2026-09-02: step 85 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "due": "2026-09-02T17:00:00+02:00[Europe/Zurich]",
+      "concepts": [
+        47
+      ]
+    },
+    {
+      "id": 86,
+      "name": "Tracker task 86",
+      "description": "Done 2026-10-03: step 86 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        13
+      ]
+    },
+    {
+      "id": 87,
+      "name": "Tracker task 87",
+      "description": "Open question for step 87 — waiting on a decision; no date yet. Paths: docs/plan-87.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        24
+      ]
+    },
+    {
+      "id": 88,
+      "name": "Tracker task 88",
+      "description": "Open question for step 88 — waiting on a decision; no date yet. Paths: docs/plan-88.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        27
+      ]
+    },
+    {
+      "id": 89,
+      "name": "Tracker task 89",
+      "description": "Open question for step 89 — waiting on a decision; no date yet. Paths: docs/plan-89.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        30
+      ]
+    },
+    {
+      "id": 90,
+      "name": "Tracker task 90",
+      "description": "Done 2026-03-07: step 90 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "depends_on": [
+        87
+      ],
+      "concepts": [
+        16
+      ]
+    },
+    {
+      "id": 91,
+      "name": "Tracker task 91",
+      "description": "Done 2026-04-08: step 91 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        17
+      ]
+    },
+    {
+      "id": 92,
+      "name": "Tracker task 92",
+      "description": "Done 2026-05-09: step 92 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        33
+      ]
+    },
+    {
+      "id": 93,
+      "name": "Tracker task 93",
+      "description": "Done 2026-06-10: step 93 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        42
+      ]
+    },
+    {
+      "id": 94,
+      "name": "Tracker task 94",
+      "description": "Done 2026-07-11: step 94 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        44
+      ]
+    },
+    {
+      "id": 95,
+      "name": "Tracker task 95",
+      "description": "Done 2026-08-12: step 95 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        38
+      ]
+    },
+    {
+      "id": 96,
+      "name": "Tracker task 96",
+      "description": "Done 2026-09-13: step 96 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        44
+      ]
+    },
+    {
+      "id": 97,
+      "name": "Tracker task 97",
+      "description": "Open question for step 97 — waiting on a decision; no date yet. Paths: docs/plan-97.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        17
+      ]
+    },
+    {
+      "id": 98,
+      "name": "Tracker task 98",
+      "description": "Open question for step 98 — waiting on a decision; no date yet. Paths: docs/plan-98.md, `just gate`.",
+      "state": "in_progress",
+      "concepts": [
+        27
+      ]
+    },
+    {
+      "id": 99,
+      "name": "Tracker task 99",
+      "description": "Open question for step 99 — waiting on a decision; no date yet. Paths: docs/plan-99.md, `just gate`.",
+      "state": "done",
+      "depends_on": [
+        96
+      ],
+      "concepts": [
+        29
+      ]
+    },
+    {
+      "id": 100,
+      "name": "Tracker task 100",
+      "description": "Done 2026-02-17: step 100 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        19
+      ]
+    },
+    {
+      "id": 101,
+      "name": "Tracker task 101",
+      "description": "Done 2026-03-18: step 101 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        46
+      ]
+    },
+    {
+      "id": 102,
+      "name": "Tracker task 102",
+      "description": "Done 2026-04-19: step 102 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "due": "2026-04-19T17:00:00+02:00[Europe/Zurich]",
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 103,
+      "name": "Tracker task 103",
+      "description": "Done 2026-05-20: step 103 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        28
+      ]
+    },
+    {
+      "id": 104,
+      "name": "Tracker task 104",
+      "description": "Done 2026-06-21: step 104 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "in_progress",
+      "concepts": [
+        7
+      ]
+    },
+    {
+      "id": 105,
+      "name": "Tracker task 105",
+      "description": "Done 2026-07-22: step 105 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        24
+      ]
+    },
+    {
+      "id": 106,
+      "name": "Tracker task 106",
+      "description": "Done 2026-08-23: step 106 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        45
+      ]
+    },
+    {
+      "id": 107,
+      "name": "Tracker task 107",
+      "description": "Open question for step 107 — waiting on a decision; no date yet. Paths: docs/plan-107.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        14
+      ]
+    },
+    {
+      "id": 108,
+      "name": "Tracker task 108",
+      "description": "Open question for step 108 — waiting on a decision; no date yet. Paths: docs/plan-108.md, `just gate`.",
+      "state": "done",
+      "depends_on": [
+        105
+      ],
+      "concepts": [
+        23
+      ]
+    },
+    {
+      "id": 109,
+      "name": "Tracker task 109",
+      "description": "Open question for step 109 — waiting on a decision; no date yet. Paths: docs/plan-109.md, `just gate`.",
+      "state": "todo",
+      "concepts": [
+        18
+      ]
+    },
+    {
+      "id": 110,
+      "name": "Tracker task 110",
+      "description": "Done 2026-01-27: step 110 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        20
+      ]
+    },
+    {
+      "id": 111,
+      "name": "Tracker task 111",
+      "description": "Done 2026-02-28: step 111 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        50
+      ]
+    },
+    {
+      "id": 112,
+      "name": "Tracker task 112",
+      "description": "Done 2026-03-01: step 112 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        25
+      ]
+    },
+    {
+      "id": 113,
+      "name": "Tracker task 113",
+      "description": "Done 2026-04-02: step 113 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "todo",
+      "concepts": [
+        34
+      ]
+    },
+    {
+      "id": 114,
+      "name": "Tracker task 114",
+      "description": "Done 2026-05-03: step 114 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        17
+      ]
+    },
+    {
+      "id": 115,
+      "name": "Tracker task 115",
+      "description": "Done 2026-06-04: step 115 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        5
+      ]
+    },
+    {
+      "id": 116,
+      "name": "Tracker task 116",
+      "description": "Done 2026-07-05: step 116 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        7
+      ]
+    },
+    {
+      "id": 117,
+      "name": "Tracker task 117",
+      "description": "Open question for step 117 — waiting on a decision; no date yet. Paths: docs/plan-117.md, `just gate`.",
+      "state": "done",
+      "depends_on": [
+        114
+      ],
+      "concepts": [
+        34
+      ]
+    },
+    {
+      "id": 118,
+      "name": "Tracker task 118",
+      "description": "Open question for step 118 — waiting on a decision; no date yet. Paths: docs/plan-118.md, `just gate`.",
+      "state": "done",
+      "concepts": [
+        30
+      ]
+    },
+    {
+      "id": 119,
+      "name": "Tracker task 119",
+      "description": "Open question for step 119 — waiting on a decision; no date yet. Paths: docs/plan-119.md, `just gate`.",
+      "state": "in_progress",
+      "due": "2026-10-08T17:00:00+02:00[Europe/Zurich]",
+      "concepts": [
+        7
+      ]
+    },
+    {
+      "id": 120,
+      "name": "Tracker task 120",
+      "description": "Done 2026-11-09: step 120 of the rollout | verified on the workstation; see notes in the README. Follow-up: <none>.",
+      "state": "done",
+      "concepts": [
+        25
+      ]
+    }
+  ]
+}

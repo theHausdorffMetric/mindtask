@@ -1,8 +1,8 @@
 [package]
 name = "mindtask"
-version = "0.14.1"
+version = "0.15.0-dev"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.89"
 description = "A CLI tool combining mindmaps with task dependency graphs"
 license = "GPL-3.0-only"
 authors = ["Dan Probst <dan@probst.dev>"]
@@ -10,7 +10,7 @@ readme = "README.md"
 repository = "https://github.com/theHausdorffMetric/mindtask"
 keywords = ["cli", "mindmap", "task", "dag", "planning"]
 categories = ["command-line-utilities"]
-include = ["src/**", "tests/*.rs", "!tests/skill_doc_sync.rs", "/templates/**", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+include = ["src/**", "tests/*.rs", "tests/common/*.rs", "tests/fixtures/*.json", "!tests/skill_doc_sync.rs", "/templates/**", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -19,6 +19,46 @@ test:
 test-skill-doc:
     cargo test --test skill_doc_sync
 
+# --- quality gate --------------------------------------------------------------
+# The release gate: every step must pass before a commit lands on master.
+# CI (.github/workflows/ci.yml) runs the same recipes.
+
+# Minimum supported Rust version; keep equal to `rust-version` in Cargo.toml
+msrv := "1.89"
+
+# Run the whole gate: format, lints, tests, docs, advisories, MSRV
+gate: fmt-check clippy test doc audit test-msrv
+    echo "gate: all checks passed"
+
+# Fail when any file is not rustfmt-formatted
+fmt-check:
+    cargo fmt --check
+
+# Lints on every target, warnings denied
+clippy:
+    cargo clippy --all-targets --locked -- -D warnings
+
+# Build the API docs, warnings denied
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+
+# Check dependencies against the RustSec advisory database (needs cargo-audit)
+audit:
+    cargo audit
+
+# Build and test on the minimum supported Rust version (installs it if missing)
+test-msrv:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    declared=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+    [ "$declared" = "{{ msrv }}" ] || { echo "Cargo.toml rust-version $declared != justfile msrv {{ msrv }}"; exit 1; }
+    rustup toolchain list | grep -q "^{{ msrv }}" || rustup toolchain install "{{ msrv }}" --profile minimal
+    CARGO_TARGET_DIR=target/msrv cargo +{{ msrv }} test --locked --quiet
+
+# Regenerate the synthetic boards in tests/fixtures (deterministic)
+create-boards:
+    tests/fixtures/generate-boards.sh
+
 # Generate the sample JSON fixture from scratch
 create-fixture: build
     bash tests/fixtures/generate.sh

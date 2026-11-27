@@ -6,11 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.14.1] - 2026-11-27
-
-A patch from the 0.14.0 review (`docs/REVIEW-0.14.0.md`): two lost-write
-paths and a panic closed, a version check that now works for the next format,
-and the limits of 0.14.x written down. No new flags, file format unchanged.
+Work towards 0.15.0 (safe writes), from the 0.14.0 review
+(`docs/REVIEW-0.14.0.md`). The first part was cut as 0.14.1 on a branch but
+not published; it ships here. File format unchanged.
 
 ### Fixed
 - **A newer file asks for an upgrade** (F6). `version` is now read before the
@@ -32,6 +30,31 @@ and the limits of 0.14.x written down. No new flags, file format unchanged.
 - **`init` honours `-f`** (F18): `mindtask -f board.json init` creates
   `board.json` instead of `.mindtask.json` in the current directory.
 - Stray transcript text removed from the end of `CODE_REVIEW.md`.
+- **`Project::edit_task` is atomic**: a refused duration or name no longer
+  leaves the other fields of the same edit applied. Found by the new
+  randomized model test; the CLI never saved such a half-edit, library
+  callers could see one.
+
+### Changed
+- **Minimum supported Rust version is 1.89**, down from an untested 1.98, and
+  now tested (`just test-msrv`, and in CI).
+
+### Development
+- `just gate`: rustfmt check, clippy on all targets with warnings denied,
+  tests, rustdoc with warnings denied, `cargo audit`, and the test suite on
+  the MSRV. CI on GitHub Actions runs the same recipes (F26).
+- Randomized tests without a new dependency (`tests/model_properties.rs`):
+  300 seeded sequences of 120 mutations, valid or not, must leave a project
+  that validates, refusals must change nothing, and save-load-save must be
+  byte-stable.
+- Binary tests for the command families that had none (`config`, `depend`,
+  `link`/`unlink`, `task due`, `task rm`) and deeper ones for `concept`,
+  `export` and `import` (`tests/command_families.rs`).
+- Two synthetic boards shaped like the real project files, a 120-task
+  tracker and a 34-task plan (`tests/fixtures/generate-boards.sh`,
+  deterministic; `just create-boards`), and every read command in every
+  format run against both (`tests/boards.rs`). The test helpers and fixtures
+  are now part of the package.
 
 ### Documentation
 - README *Limits* section and skill *Limits to respect*: no write lock (never
@@ -481,8 +504,7 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.1...HEAD
-[0.14.1]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.14.1
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...HEAD
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.11.0...v0.12.0
