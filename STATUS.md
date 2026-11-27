@@ -1,8 +1,23 @@
 # mindtask — Status
 
-## Current Phase: 0.14.1 patch from the 0.14.0 review; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
+## Current Phase: 0.15.0 (Phase 1, safe writes) on branch `release/0.15.0`; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
 
-**0.14.1 (2026-11-27, branch `release/0.14.1`): patch from the 0.14.0
+**0.15.0-dev (2026-11-27, branch `release/0.15.0`, pushed; not merged,
+tagged or published): Phase 1, safe writes** — tasks 291–297 of the ideas
+tracker. `just gate` (fmt, clippy, tests, doc, audit, MSRV 1.89) and a CI
+workflow (local branch `ci/github-actions`: the agent token cannot push
+workflow files); randomized model tests (found and fixed a non-atomic
+`edit_task`); binary tests for every command family; two synthetic boards.
+One load site and one save site, save only on change, exit status 3 for a
+failed check. Write lock on `<file>.lock` plus a staleness check: 50
+parallel `task add` → 50 tasks, 50 distinct IDs (F1). Symlinks followed,
+group kept, temp files named and swept (F4). Due offsets as instants,
+repairable zones and stale offsets, durations ≤ 36,500 days (F8, F9, F14).
+`mindtask skill print|install|check` (F27). Gate 375 tests. Open: task 294
+(printers that take a writer) — the output buffer already meets its exit
+test. 0.14.1 below was never published; it ships in 0.15.0.
+
+**0.14.1 (2026-11-27, branch `release/0.14.1`, not published): patch from the 0.14.0
 review** — version read before the strict parse (F6), `import -` reads input
 before loading (F1), all stdout buffered and written after the save so a
 closed pipe neither loses a write nor panics (F5), blank description stored
