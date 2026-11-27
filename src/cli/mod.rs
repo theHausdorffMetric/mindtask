@@ -3,6 +3,7 @@ mod out;
 
 mod concept;
 mod config;
+mod export;
 mod format;
 mod import;
 mod markdown;
@@ -99,12 +100,18 @@ enum Command {
     },
     /// Export project data as a diagram
     Export {
-        /// Output format (plantuml, mermaid)
-        format: mindtask::export::Format,
-        /// Diagram type (tree, dag, gantt, wbs)
-        diagram: mindtask::export::DiagramKind,
+        /// Output format
+        #[arg(value_enum)]
+        format: export::FormatArg,
+        /// Diagram type
+        #[arg(value_enum)]
+        diagram: export::DiagramArg,
         /// Optional root ID (concept ID for tree/wbs, task ID for dag; not accepted for gantt)
         root: Option<String>,
+        /// What places the Gantt bars: the computed schedule, or due dates.
+        /// Default: by schedule when some task has a duration, else by due date
+        #[arg(long, value_enum)]
+        by: Option<export::ChartByArg>,
     },
     /// Report the whole project: the concept tree, then the tasks grouped by
     /// concept in tree order (`task ls` is the flat, ID-ordered list)
@@ -856,12 +863,8 @@ fn execute(
             format,
             diagram,
             root,
-        } => {
-            let output = mindtask::export::render(proj, format, diagram, root.as_deref())
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
-            say_raw!("{output}");
-            Ok(())
-        }
+            by,
+        } => export::run(proj, format, diagram, root.as_deref(), by),
         Command::Config(cmd) => match cmd {
             ConfigCommand::Timezone { timezone, show } => config::timezone(proj, timezone, show),
             ConfigCommand::WrapWidth { width, clear, show } => {

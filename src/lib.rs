@@ -20,6 +20,7 @@
 //!   `concept tree`, `schedule`): what each shows, independent of rendering;
 //!   also the shape of the CLI's JSON output.
 
+pub mod chart;
 pub mod export;
 pub mod graph;
 pub mod import;

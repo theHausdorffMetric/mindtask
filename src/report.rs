@@ -148,7 +148,7 @@ impl TaskRow {
 }
 
 /// `due` in the project's timezone (unchanged when the name is unknown).
-fn in_project_tz(due: &Zoned, project: &Project) -> Zoned {
+pub(crate) fn in_project_tz(due: &Zoned, project: &Project) -> Zoned {
     match jiff::tz::TimeZone::get(project.timezone_or_utc()) {
         Ok(tz) => due.with_time_zone(tz),
         Err(_) => due.clone(),

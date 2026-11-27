@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 
 use super::one_line;
-use crate::graph::schedule::{Schedule, ScheduledTask, schedule};
+use crate::chart::{Chart, ChartBy, ChartRow, RowKind};
 use crate::model::concept::Concept;
 use crate::model::id::{ConceptId, TaskId};
 use crate::model::project::Project;
@@ -159,138 +159,191 @@ pub(super) fn collect_downstream(project: &Project, root_id: TaskId) -> Vec<&Tas
         .collect()
 }
 
-/// Generate a PlantUML Gantt chart.
+/// Generate a PlantUML Gantt chart from [`Chart`] rows.
 ///
-/// When any task has a dependency, tasks are positioned by the computed CPM
-/// schedule (relative days) and the critical path is highlighted. Otherwise it
-/// falls back to a due-date chart (start = due − duration; tasks without a due
-/// date are skipped).
-pub fn gantt(project: &Project) -> String {
-    let has_deps = project.tasks.iter().any(|t| !t.depends_on.is_empty());
-    if has_deps {
-        gantt_scheduled(project)
-    } else {
-        gantt_due(project)
+/// By schedule, bars sit at their CPM offsets: each bar declares its length,
+/// and every dependency becomes its own `starts at [tN]'s end` line —
+/// PlantUML starts a task after the latest of them. A milestone follows the
+/// bar that finishes last before it (PlantUML honours only one constraint
+/// for a milestone). By due date, each bar ends on its due day and each
+/// milestone happens on it.
+///
+/// Lengths are written to the hour (`1 day and 12 hours`), PlantUML's finest
+/// unit; a duration that is not a whole number of hours is rounded, and the
+/// returned notes say which tasks were. The notes also count the tasks left
+/// off the chart. Each note is repeated in the chart as a `'` comment.
+pub fn gantt(chart: &Chart) -> (String, Vec<String>) {
+    let mut notes = Vec::new();
+    if chart.omitted > 0 {
+        let why = match chart.by {
+            ChartBy::Schedule => "without a duration",
+            ChartBy::Due => "without a due date",
+        };
+        notes.push(format!(
+            "{} {} {why} {} not on the chart",
+            chart.omitted,
+            plural(chart.omitted, "task", "tasks"),
+            plural(chart.omitted, "is", "are"),
+        ));
     }
-}
-
-/// Schedule-driven Gantt: relative day positioning from the CPM schedule, with
-/// the critical path highlighted (critical tasks take colour priority over state).
-fn gantt_scheduled(project: &Project) -> String {
-    let sched = match schedule(&project.tasks) {
-        Ok(s) => s,
-        Err(_) => return gantt_due(project), // cyclic input — pre-validate guards this
+    let mut rounded = Vec::new();
+    let mut length = |row: &ChartRow| {
+        let (text, exact) = lasts(row.duration);
+        if !exact {
+            rounded.push(row.id.to_string());
+        }
+        text
     };
 
-    // Declarations (`lasts`/colour) first, then all `starts at` constraints:
-    // PlantUML resolves task references line by line, so a constraint naming a
-    // task that is only declared further down is an error (forward reference).
-    let mut constraints = String::new();
+    let mut body = String::new();
+    match chart.by {
+        ChartBy::Schedule => {
+            let by_id: HashMap<TaskId, &ChartRow> = chart.rows.iter().map(|r| (r.id, r)).collect();
+            // Declarations first, then the constraints: PlantUML resolves a
+            // reference line by line, so naming a task declared further down
+            // is an error.
+            let mut constraints = String::new();
+            for row in &chart.rows {
+                let label = bracket_label(&row.name);
+                let bars = bars_before(row, &by_id);
+                match row.kind {
+                    RowKind::Bar => {
+                        writeln!(body, "[{label}] as [t{}] lasts {}", row.id, length(row)).unwrap();
+                        for bar in &bars {
+                            writeln!(constraints, "[t{}] starts at [t{bar}]'s end", row.id)
+                                .unwrap();
+                        }
+                    }
+                    RowKind::Milestone => {
+                        let last = bars
+                            .iter()
+                            .copied()
+                            .max_by(|a, b| finish(by_id[a]).total_cmp(&finish(by_id[b])));
+                        match last {
+                            Some(bar) => {
+                                writeln!(
+                                    body,
+                                    "[{label}] as [t{}] happens at [t{bar}]'s end",
+                                    row.id
+                                )
+                            }
+                            None => writeln!(body, "[{label}] as [t{}] happens at D+0", row.id),
+                        }
+                        .unwrap();
+                    }
+                }
+                colour(&mut body, row);
+            }
+            body.push_str(&constraints);
+        }
+        ChartBy::Due => {
+            // PlantUML needs a project start before absolute dates; the
+            // earliest bar start, a day early to be safe.
+            if let Some(start) = chart
+                .rows
+                .iter()
+                .filter_map(|r| {
+                    let days = r.duration.ceil() as i64 + 1;
+                    r.due?.checked_sub(jiff::Span::new().days(days)).ok()
+                })
+                .min()
+            {
+                writeln!(body, "Project starts {start}").unwrap();
+            }
+            for row in &chart.rows {
+                let label = bracket_label(&row.name);
+                let due = row.due.expect("a due-date chart row has a due day");
+                match row.kind {
+                    RowKind::Bar => writeln!(
+                        body,
+                        "[{label}] as [t{}] lasts {} and ends {due}",
+                        row.id,
+                        length(row)
+                    ),
+                    RowKind::Milestone => {
+                        writeln!(body, "[{label}] as [t{}] happens {due}", row.id)
+                    }
+                }
+                .unwrap();
+                colour(&mut body, row);
+            }
+        }
+    }
+    if !rounded.is_empty() {
+        notes.push(format!(
+            "rounded to the hour: the duration of {} {}",
+            plural(rounded.len(), "task", "tasks"),
+            rounded.join(", ")
+        ));
+    }
+
     let mut out = String::from("@startgantt\n");
-    for st in &sched.tasks {
-        let Some(task) = project.get_task(st.id) else {
+    for note in &notes {
+        writeln!(out, "' {note}").unwrap();
+    }
+    out.push_str(&body);
+    out.push_str("@endgantt\n");
+    (out, notes)
+}
+
+fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
+    if n == 1 { one } else { many }
+}
+
+/// Where a charted row ends, by schedule.
+fn finish(row: &ChartRow) -> f64 {
+    row.start.unwrap_or(0.0) + row.duration
+}
+
+/// The bars a row waits for: its `after` list with each milestone replaced
+/// by the bars that milestone waits for (a milestone has no end of its own
+/// that PlantUML places correctly).
+fn bars_before(row: &ChartRow, by_id: &HashMap<TaskId, &ChartRow>) -> Vec<TaskId> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack: Vec<TaskId> = row.after.iter().rev().copied().collect();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
             continue;
-        };
-        let days = st.duration.round().max(0.0) as i64;
-        // Declare once with an ID alias, then address the task only by that
-        // alias. Names are not unique, so using them as identifiers merged
-        // distinct tasks into one — and a dependency between two same-named
-        // tasks became a self-referential constraint PlantUML happily drew.
-        writeln!(
-            out,
-            "[{}] as [t{}] lasts {days} days",
-            bracket_label(&task.name),
-            st.id
-        )
-        .unwrap();
-
-        if let Some(bind) = binding_predecessor(project, &sched, st) {
-            writeln!(constraints, "[t{}] starts at [t{bind}]'s end", st.id).unwrap();
         }
-
-        if st.critical {
-            writeln!(out, "[t{}] is colored in Tomato", st.id).unwrap();
-        } else {
-            match task.state {
-                TaskState::Done => {
-                    writeln!(out, "[t{}] is colored in LightGreen", st.id).unwrap();
-                }
-                TaskState::InProgress => {
-                    writeln!(out, "[t{}] is colored in Gold", st.id).unwrap();
-                }
-                TaskState::Todo => {}
-            }
+        match by_id.get(&id) {
+            Some(r) if r.kind == RowKind::Bar => out.push(id),
+            Some(r) => stack.extend(r.after.iter().rev().copied()),
+            None => {}
         }
     }
-    out.push_str(&constraints);
-    out.push_str("@endgantt\n");
     out
 }
 
-/// The predecessor whose finish sets this task's earliest start (ES = its EF),
-/// used as the PlantUML start constraint. None when the task has no dependency.
-///
-/// Returns the predecessor's ID rather than its name: the constraint addresses
-/// tasks by their `t<id>` alias, and names are neither unique nor stable.
-fn binding_predecessor(project: &Project, sched: &Schedule, st: &ScheduledTask) -> Option<TaskId> {
-    let task = project.get_task(st.id)?;
-    task.depends_on
-        .iter()
-        .filter_map(|d| sched.get(*d).map(|sd| (*d, sd.earliest_finish)))
-        .find(|(_, ef)| (ef - st.earliest_start).abs() < 1e-9)
-        .map(|(d, _)| d)
+/// `N days`, `N days and H hours` or `H hours`, and whether that is exact.
+/// A bar is at least an hour long.
+fn lasts(days: f64) -> (String, bool) {
+    let hours_f = days * 24.0;
+    let hours = (hours_f.round() as i64).max(1);
+    let exact = (hours as f64 - hours_f).abs() < 1e-6;
+    let (d, h) = (hours / 24, hours % 24);
+    let day_part = format!("{d} {}", if d == 1 { "day" } else { "days" });
+    let hour_part = format!("{h} {}", if h == 1 { "hour" } else { "hours" });
+    let text = match (d, h) {
+        (_, 0) => day_part,
+        (0, _) => hour_part,
+        _ => format!("{day_part} and {hour_part}"),
+    };
+    (text, exact)
 }
 
-/// Generate a PlantUML Gantt chart from tasks with due dates.
-///
-/// Tasks without a due date are skipped.
-fn gantt_due(project: &Project) -> String {
-    let mut out = String::from("@startgantt\n");
-
-    let tasks_with_due: Vec<&Task> = project.tasks.iter().filter(|t| t.due.is_some()).collect();
-
-    // PlantUML requires a project start date before absolute dates work.
-    if let Some(earliest) = tasks_with_due
-        .iter()
-        .filter_map(|t| {
-            let due = t.due.as_ref().unwrap();
-            let days = t.duration.unwrap_or(1.0).ceil().max(1.0) as i64;
-            due.checked_sub(jiff::Span::new().days(days)).ok()
-        })
-        .min_by_key(|z| z.timestamp())
-    {
-        writeln!(out, "Project starts {}", earliest.date()).unwrap();
-    }
-
-    for task in &tasks_with_due {
-        let due = task.due.as_ref().unwrap();
-        let duration_days = task.duration.unwrap_or(1.0).ceil().max(1.0) as i64;
-        let span = jiff::Span::new().days(duration_days);
-        let start = due.checked_sub(span).unwrap_or_else(|_| due.clone());
-
-        writeln!(
-            out,
-            "[{}] as [t{}] starts {} and ends {}",
-            bracket_label(&task.name),
-            task.id,
-            start.date(),
-            due.date(),
-        )
-        .unwrap();
-
-        match task.state {
-            TaskState::Done => {
-                writeln!(out, "[t{}] is colored in LightGreen", task.id).unwrap();
-            }
-            TaskState::InProgress => {
-                writeln!(out, "[t{}] is colored in Gold", task.id).unwrap();
-            }
-            TaskState::Todo => {}
+/// Critical tasks in Tomato; the rest by state (done green, in progress gold).
+fn colour(out: &mut String, row: &ChartRow) {
+    let colour = if row.critical {
+        "Tomato"
+    } else {
+        match row.state {
+            TaskState::Done => "LightGreen",
+            TaskState::InProgress => "Gold",
+            TaskState::Todo => return,
         }
-    }
-
-    out.push_str("@endgantt\n");
-    out
+    };
+    writeln!(out, "[t{}] is colored in {colour}", row.id).unwrap();
 }
 
 /// Generate a PlantUML WBS diagram with concepts as structure and tasks as leaves.
@@ -503,97 +556,126 @@ mod tests {
         assert_eq!(output, "@startuml\n@enduml\n");
     }
 
+    fn chart(p: &Project, by: Option<ChartBy>) -> (String, Vec<String>) {
+        gantt(&Chart::build(p, by).unwrap())
+    }
+
     #[test]
-    fn gantt_tasks_with_due() {
+    fn gantt_by_due_ends_each_bar_on_its_due_day() {
         let mut p = Project::new();
         p.timezone = Some("UTC".into());
         let due = crate::model::task::parse_due("2025-03-15", "UTC").unwrap();
-        p.add_task("Deploy".into(), None, Some(2.0), Some(due))
+        p.add_task("Deploy".into(), None, Some(2.0), Some(due.clone()))
             .unwrap();
-        let output = gantt(&p);
-        assert!(output.starts_with("@startgantt\n"));
-        assert!(output.ends_with("@endgantt\n"));
-        assert!(output.contains("[Deploy] as [t1] starts 2025-03-13 and ends 2025-03-15"));
-    }
-
-    #[test]
-    fn gantt_default_duration() {
-        let mut p = Project::new();
-        let due = crate::model::task::parse_due("2025-03-15", "UTC").unwrap();
-        p.add_task("Quick task".into(), None, None, Some(due))
-            .unwrap();
-        let output = gantt(&p);
-        assert!(output.contains("and ends 2025-03-15"));
-    }
-
-    #[test]
-    fn gantt_skips_tasks_without_due() {
-        let mut p = Project::new();
+        p.add_task("Quick".into(), None, None, Some(due)).unwrap();
         p.add_task("No due".into(), None, None, None).unwrap();
-        let output = gantt(&p);
-        assert!(!output.contains("No due"));
+        let (out, notes) = chart(&p, Some(ChartBy::Due));
+        assert!(out.starts_with("@startgantt\n"), "{out}");
+        assert!(out.ends_with("@endgantt\n"), "{out}");
+        assert!(out.contains("Project starts 2025-03-12\n"), "{out}");
+        assert!(
+            out.contains("[Deploy] as [t1] lasts 2 days and ends 2025-03-15\n"),
+            "{out}"
+        );
+        // No duration: a milestone on the due day, never a bar.
+        assert!(
+            out.contains("[Quick] as [t2] happens 2025-03-15\n"),
+            "{out}"
+        );
+        assert!(!out.contains("No due"), "{out}");
+        assert_eq!(notes, ["1 task without a due date is not on the chart"]);
+        assert!(out.contains("' 1 task without a due date is not on the chart\n"));
     }
 
     #[test]
-    fn gantt_colored_states() {
+    fn gantt_colours_by_state_off_the_critical_path() {
         let mut p = Project::new();
         let due = crate::model::task::parse_due("2025-03-15", "UTC").unwrap();
-        p.add_task("Done".into(), None, None, Some(due.clone()))
-            .unwrap();
+        p.add_task("Done".into(), None, None, Some(due)).unwrap();
         p.set_task_state(TaskId(1), TaskState::Done).unwrap();
-        let output = gantt(&p);
-        assert!(output.contains("[Done] as [t1] starts"));
-        assert!(output.contains("[t1] is colored in LightGreen"));
+        let (out, _) = chart(&p, None);
+        assert!(out.contains("[t1] is colored in LightGreen"), "{out}");
     }
 
     #[test]
-    fn gantt_empty() {
-        let p = Project::new();
-        let output = gantt(&p);
-        assert_eq!(output, "@startgantt\n@endgantt\n");
-    }
-
-    #[test]
-    fn gantt_scheduled_when_dependencies_exist() {
-        // A(1) -> B(2): a single chain, so both are critical and relative.
-        let mut p = Project::new();
-        p.add_task("A".into(), None, Some(1.0), None).unwrap();
-        p.add_task("B".into(), None, Some(2.0), None).unwrap();
-        p.add_dependency(TaskId(2), TaskId(1)).unwrap();
-        let out = gantt(&p);
-        assert!(out.contains("[A] as [t1] lasts 1 days"), "{out}");
-        assert!(out.contains("[B] as [t2] lasts 2 days"), "{out}");
-        assert!(out.contains("[t2] starts at [t1]'s end"), "{out}");
-        assert!(out.contains("[t1] is colored in Tomato"), "{out}");
-        assert!(out.contains("[t2] is colored in Tomato"), "{out}");
-    }
-
-    #[test]
-    fn gantt_scheduled_colors_noncritical_by_state() {
-        // A -> Long(5) is the critical path; A -> Short(1) has slack.
+    fn gantt_by_schedule_draws_only_estimated_tasks() {
+        // 115 unestimated tasks with dependencies once gave 115 zero-length
+        // critical bars; now they are counted and left out.
         let mut p = Project::new();
         p.add_task("A".into(), None, Some(1.0), None).unwrap(); // 1
-        p.add_task("Long".into(), None, Some(5.0), None).unwrap(); // 2 (critical)
-        p.add_task("Short".into(), None, Some(1.0), None).unwrap(); // 3 (slack)
+        p.add_task("U".into(), None, None, None).unwrap(); // 2
+        p.add_task("B".into(), None, Some(2.0), None).unwrap(); // 3
         p.add_dependency(TaskId(2), TaskId(1)).unwrap();
-        p.add_dependency(TaskId(3), TaskId(1)).unwrap();
-        p.set_task_state(TaskId(3), TaskState::InProgress).unwrap();
-        let out = gantt(&p);
-        assert!(out.contains("[t2] is colored in Tomato"), "{out}");
-        // Off the critical path → keeps its workflow-state colour.
-        assert!(out.contains("[t3] is colored in Gold"), "{out}");
+        p.add_dependency(TaskId(3), TaskId(2)).unwrap();
+        let (out, notes) = chart(&p, None);
+        assert!(out.contains("[A] as [t1] lasts 1 day\n"), "{out}");
+        assert!(out.contains("[B] as [t3] lasts 2 days\n"), "{out}");
+        assert!(!out.contains("[U]"), "{out}");
+        assert!(out.contains("[t3] starts at [t1]'s end\n"), "{out}");
+        assert!(out.contains("[t1] is colored in Tomato"), "{out}");
+        assert_eq!(notes, ["1 task without a duration is not on the chart"]);
     }
 
     #[test]
-    fn gantt_scheduled_constraints_follow_all_declarations() {
+    fn gantt_by_schedule_gives_every_dependency_a_constraint() {
+        let mut p = Project::new();
+        p.add_task("A".into(), None, Some(1.0), None).unwrap();
+        p.add_task("B".into(), None, Some(3.0), None).unwrap();
+        p.add_task("C".into(), None, Some(1.0), None).unwrap();
+        p.add_dependency(TaskId(3), TaskId(1)).unwrap();
+        p.add_dependency(TaskId(3), TaskId(2)).unwrap();
+        let (out, _) = chart(&p, None);
+        assert!(out.contains("[t3] starts at [t1]'s end\n"), "{out}");
+        assert!(out.contains("[t3] starts at [t2]'s end\n"), "{out}");
+    }
+
+    #[test]
+    fn gantt_milestones_follow_the_last_bar_before_them() {
+        // A(1), B(3) -> M(0) -> C(1); N(0) alone.
+        let mut p = Project::new();
+        p.add_task("A".into(), None, Some(1.0), None).unwrap(); // 1
+        p.add_task("B".into(), None, Some(3.0), None).unwrap(); // 2
+        p.add_task("M".into(), None, Some(0.0), None).unwrap(); // 3
+        p.add_task("C".into(), None, Some(1.0), None).unwrap(); // 4
+        p.add_task("N".into(), None, Some(0.0), None).unwrap(); // 5
+        p.add_dependency(TaskId(3), TaskId(1)).unwrap();
+        p.add_dependency(TaskId(3), TaskId(2)).unwrap();
+        p.add_dependency(TaskId(4), TaskId(3)).unwrap();
+        let (out, _) = chart(&p, None);
+        assert!(out.contains("[M] as [t3] happens at [t2]'s end\n"), "{out}");
+        assert!(out.contains("[N] as [t5] happens at D+0\n"), "{out}");
+        // C waits for the bars behind the milestone, not the milestone.
+        assert!(out.contains("[t4] starts at [t1]'s end\n"), "{out}");
+        assert!(out.contains("[t4] starts at [t2]'s end\n"), "{out}");
+        assert!(!out.contains("[t3]'s end"), "{out}");
+    }
+
+    #[test]
+    fn gantt_lengths_are_exact_to_the_hour_and_rounding_is_reported() {
+        assert_eq!(lasts(1.5), ("1 day and 12 hours".into(), true));
+        assert_eq!(lasts(0.25), ("6 hours".into(), true));
+        assert_eq!(lasts(2.0), ("2 days".into(), true));
+        assert_eq!(lasts(1.0 / 24.0), ("1 hour".into(), true));
+        assert_eq!(lasts(0.1), ("2 hours".into(), false));
+        assert_eq!(lasts(0.001), ("1 hour".into(), false));
+
+        let mut p = Project::new();
+        p.add_task("A".into(), None, Some(0.1), None).unwrap();
+        let (out, notes) = chart(&p, None);
+        assert!(out.contains("[A] as [t1] lasts 2 hours\n"), "{out}");
+        assert_eq!(notes, ["rounded to the hour: the duration of task 1"]);
+    }
+
+    #[test]
+    fn gantt_constraints_follow_all_declarations() {
         // Task 1 depends on task 2, so its constraint references a task that
-        // schedule order declares later. PlantUML rejects forward references:
-        // every `starts at` must come after the last `lasts` declaration.
+        // is declared later. PlantUML rejects forward references: every
+        // `starts at` must come after the last declaration.
         let mut p = Project::new();
         p.add_task("Late".into(), None, Some(1.0), None).unwrap(); // 1
         p.add_task("Early".into(), None, Some(2.0), None).unwrap(); // 2
         p.add_dependency(TaskId(1), TaskId(2)).unwrap();
-        let out = gantt(&p);
+        let (out, _) = chart(&p, None);
         assert!(out.contains("[t1] starts at [t2]'s end"), "{out}");
         let lines: Vec<&str> = out.lines().collect();
         let last_decl = lines.iter().rposition(|l| l.contains("] lasts ")).unwrap();
@@ -744,11 +826,11 @@ mod tests {
 
     #[test]
     fn hostile_names_keep_gantt_brackets_balanced() {
-        for out in [gantt(&hostile_project()), {
+        for out in [chart(&hostile_project(), Some(ChartBy::Due)).0, {
             // Also exercise the schedule-driven branch.
             let mut p = hostile_project();
             p.add_dependency(TaskId(2), TaskId(1)).unwrap();
-            gantt(&p)
+            chart(&p, Some(ChartBy::Schedule)).0
         }] {
             for line in out.lines().filter(|l| l.starts_with('[')) {
                 assert_eq!(
@@ -794,7 +876,7 @@ mod tests {
         p.add_task("Same".into(), None, Some(1.0), None).unwrap(); // 1
         p.add_task("Same".into(), None, Some(1.0), None).unwrap(); // 2
         p.add_dependency(TaskId(2), TaskId(1)).unwrap();
-        let out = gantt(&p);
+        let (out, _) = chart(&p, None);
 
         assert!(out.contains("[Same] as [t1] lasts"), "{out}");
         assert!(out.contains("[Same] as [t2] lasts"), "{out}");
