@@ -22,7 +22,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::json::StoreError;
+use super::json::{StoreError, save_target, sweep_temp_files};
 
 /// How often a waiting writer retries.
 const POLL: Duration = Duration::from_millis(20);
@@ -54,7 +54,13 @@ pub fn lock_path(project: &Path) -> PathBuf {
 
 /// Take the write lock for `project`, waiting up to `wait` for another
 /// writer to finish.
+///
+/// The lock belongs to the file a save replaces ([`save_target`]), so a
+/// writer that reaches the project through a symlink queues with one that
+/// names it directly. Once the lock is held, temp files left by killed saves
+/// are removed.
 pub fn acquire(project: &Path, wait: Duration) -> Result<WriteLock, StoreError> {
+    let project = &save_target(project);
     let path = lock_path(project);
     let file = open_sidecar(project, &path).map_err(|e| StoreError::LockError {
         path: path.display().to_string(),
@@ -63,7 +69,10 @@ pub fn acquire(project: &Path, wait: Duration) -> Result<WriteLock, StoreError> 
     let deadline = Instant::now() + wait;
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(WriteLock { _file: Some(file) }),
+            Ok(()) => {
+                sweep_temp_files(project);
+                return Ok(WriteLock { _file: Some(file) });
+            }
             Err(std::fs::TryLockError::WouldBlock) => {
                 let now = Instant::now();
                 if now >= deadline {

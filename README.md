@@ -491,7 +491,11 @@ directory fsynced so a save that reported success survives power loss. An
 interrupted or failed save leaves the previous file intact rather than truncated.
 This does mean a save needs write permission on the *directory*, not just the
 file — writing into a read-only directory fails rather than silently falling back
-to a truncating write. Replacing a file preserves its permission bits.
+to a truncating write. Replacing a file preserves its permission bits and,
+where your account may set it, its group. A project file that is a symlink is
+saved through the link: the file it points to is replaced and the link stays.
+The temp file is named `<file>.XXXXXX.tmp`; one left behind by a killed save
+is removed by the next write.
 
 ## Key Design Decisions
 

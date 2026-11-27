@@ -4,9 +4,7 @@
 //! recomputed from the stored data so they don't need to be persisted.
 
 use std::io::Write;
-use std::path::Path;
-
-use tempfile::NamedTempFile;
+use std::path::{Path, PathBuf};
 
 use crate::model::project::{FORMAT_VERSION, Project};
 use crate::refs::base_dir;
@@ -151,32 +149,91 @@ fn check_version(contents: &str) -> Result<()> {
     Ok(())
 }
 
+/// The file a save replaces: `path`, with every symlink resolved. Saving
+/// through a symlink then updates the file it points to and leaves the link
+/// in place (renaming over the link would replace it with a regular file and
+/// leave the real file stale). A path that does not exist yet is used as
+/// given.
+pub fn save_target(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Random characters in a temp file's name: `<file>.XXXXXX.tmp`.
+const TEMP_RAND: usize = 6;
+
+/// Whether `candidate` is the name of a temp file a save of the project file
+/// named `file` creates (see [`save`]).
+fn is_temp_of(file: &str, candidate: &str) -> bool {
+    candidate.len() == file.len() + 1 + TEMP_RAND + 4
+        && candidate.starts_with(file)
+        && candidate[file.len()..].starts_with('.')
+        && candidate.ends_with(".tmp")
+}
+
+/// Remove temp files left behind by saves that were killed between creating
+/// and renaming them. Only safe while holding the write lock, when no other
+/// save of this file can be in flight — [`lock::acquire`](super::lock::acquire)
+/// calls it. Best effort: a file that cannot be removed is left.
+pub(crate) fn sweep_temp_files(target: &Path) {
+    let Some(file) = target.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(base_dir(target)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| is_temp_of(file, n))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Save a project to a JSON file (pretty-printed), atomically.
 ///
 /// The project file is the single source of truth, so it is never truncated in
-/// place: the new contents are written to a temp file alongside it, flushed to
-/// disk, and only then renamed over the target. An interrupted, failed, or
-/// out-of-space save therefore leaves the previous file intact rather than
-/// truncated or half-written.
+/// place: the new contents are written to a temp file alongside it,
+/// `<file>.XXXXXX.tmp`, flushed to disk, and only then renamed over the
+/// target. An interrupted, failed, or out-of-space save therefore leaves the
+/// previous file intact rather than truncated or half-written. The new file
+/// keeps the old one's permission bits and, where this account may set it,
+/// its group; a symlink at `path` is followed (see [`save_target`]).
 pub fn save(path: &Path, project: &Project) -> Result<()> {
     let json = serde_json::to_string_pretty(project)?;
+    let target = save_target(path);
 
     // The temp file must be a sibling of the target: `rename` is only atomic
     // within a single filesystem.
-    let dir = base_dir(path);
-    let mut tmp = NamedTempFile::new_in(dir).map_err(StoreError::WriteError)?;
+    let dir = base_dir(&target);
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut tmp = tempfile::Builder::new()
+        .prefix(&format!("{name}."))
+        .suffix(".tmp")
+        .rand_bytes(TEMP_RAND)
+        .tempfile_in(dir)
+        .map_err(StoreError::WriteError)?;
     tmp.write_all(json.as_bytes())
         .map_err(StoreError::WriteError)?;
     tmp.write_all(b"\n").map_err(StoreError::WriteError)?;
 
-    // `NamedTempFile` creates its file 0600. Carry over the mode of the file
-    // being replaced so an existing project file keeps its permissions.
+    // The temp file is created 0600 with this account's primary group. Carry
+    // over the mode and group of the file being replaced, so a project shared
+    // through a group stays shared outside setgid directories too. The group
+    // is best effort: only a member of the group may set it.
     #[cfg(unix)]
     {
-        if let Ok(meta) = std::fs::metadata(path) {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(meta) = std::fs::metadata(&target) {
             tmp.as_file()
                 .set_permissions(meta.permissions())
                 .map_err(StoreError::WriteError)?;
+            let _ = std::os::unix::fs::fchown(tmp.as_file(), None, Some(meta.gid()));
         }
     }
 
@@ -184,7 +241,7 @@ pub fn save(path: &Path, project: &Project) -> Result<()> {
     // file whose contents never landed.
     tmp.as_file().sync_all().map_err(StoreError::WriteError)?;
 
-    tmp.persist(path)
+    tmp.persist(&target)
         .map_err(|e| StoreError::WriteError(e.error))?;
 
     // Make the rename itself durable, so a power loss can't undo a save that

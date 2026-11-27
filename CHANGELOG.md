@@ -19,6 +19,15 @@ not published; it ships here. File format unchanged.
   nothing changed. The sidecar takes the project file's mode and group and is
   never deleted; add it to `.gitignore`. Reads take no lock. Uses
   `std::fs::File::lock`; no new dependency.
+- **Saving through a symlink keeps the link** (F4): the file it points to is
+  updated, instead of the link being replaced by a regular file and the real
+  file going stale. Writers through the link and through the real path share
+  one lock.
+- **A save keeps the file's group** (F4), where the account may set it, so
+  a project shared through a group stays shared outside setgid directories.
+- **No stray temp files** (F4): the temp file is named
+  `<file>.XXXXXX.tmp`, and one left behind by a killed save is removed by the
+  next write, under the lock.
 - **A save refuses to overwrite a change it did not see** (F1). The file is
   read again just before the rename; if a writer that does not lock (an older
   mindtask, an editor, `git checkout`) changed it since the load, the save is
