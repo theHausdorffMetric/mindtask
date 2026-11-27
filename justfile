@@ -21,7 +21,8 @@ test-skill-doc:
 
 # --- quality gate --------------------------------------------------------------
 # The release gate: every step must pass before a commit lands on master.
-# CI (.github/workflows/ci.yml) runs the same recipes.
+# CI (.github/workflows/ci.yml) runs the same checks with plain cargo, plus
+# `cargo package` and a Monday run.
 
 # Minimum supported Rust version; keep equal to `rust-version` in Cargo.toml
 msrv := "1.89"
