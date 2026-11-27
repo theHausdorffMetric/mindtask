@@ -10,25 +10,43 @@ use crate::model::id::{ConceptId, TaskId};
 use crate::model::project::Project;
 use crate::model::task::{Task, TaskState};
 
-// --- Label sanitising -------------------------------------------------------
+// --- Labels -----------------------------------------------------------------
 //
-// Names are user text and go straight into generated diagram syntax, which has
-// no escape mechanism for its structural characters. PlantUML would either
-// reject the output or — worse — accept a mangled version, so offending
-// characters are substituted with visually equivalent safe ones rather than
-// escaped. Whitespace collapsing is shared with the other exporters — see
-// [`one_line`].
+// Names are user text and go straight into PlantUML, which reads markup in
+// every label: Creole (`**bold**`, `--strike--`, `~` escapes, `{{…}}`
+// embeds), HTML-like tags (`<b>`, `<color>`, `<&icon>`), `%function()`
+// calls, `$variables`, `[[links]]`, `\n` escapes — and a trailing `\` joins
+// the next line, swallowing the next node. There is no general escape, but
+// `<U+XXXX>` writes one character by its code point and is read as plain
+// text in every position the exporters use (mindmap and WBS nodes, quoted
+// component names, bracketed Gantt names). So every character that can start
+// markup is written that way; the rest, and every non-ASCII character, is
+// written as is. Whitespace is collapsed first (see [`one_line`]).
 
-/// Label for a `"…"`-quoted position (component names). A literal `"` closes
-/// the string early; PlantUML has no escape for it, so it becomes an apostrophe.
-fn quoted_label(s: &str) -> String {
-    one_line(s).replace('"', "'")
-}
-
-/// Label for a `[…]`-delimited position (Gantt task names). Brackets would
-/// unbalance the delimiter, so they become parentheses.
-fn bracket_label(s: &str) -> String {
-    one_line(s).replace('[', "(").replace(']', ")")
+/// A name as a PlantUML label that renders exactly as written.
+pub(crate) fn label(name: &str) -> String {
+    let chars: Vec<char> = one_line(name).chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let doubled = (i > 0 && chars[i - 1] == c) || chars.get(i + 1) == Some(&c);
+        let risky = matches!(
+            c,
+            '\\' | '<' | '>' | '~' | '%' | '$' | '[' | ']' | '"' | '#' | '{' | '}' | '|' | '&'
+                | '@' | '!' | '^'
+        )
+            // Creole markup is a doubled character: `**`, `//`, `__`, `--`,
+            // `==`, `''`, `,,`, `..`.
+            || (doubled && matches!(c, '-' | '*' | '/' | '_' | '=' | '\'' | ',' | '.'))
+            // At the front: a multi-line node (`:…;`), a depth marker, a
+            // comment.
+            || (i == 0 && matches!(c, ':' | ';' | '*' | '+' | '-' | '\''));
+        if risky {
+            write!(out, "<U+{:04X}>", c as u32).unwrap();
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Generate a PlantUML mindmap of the concept tree.
@@ -37,20 +55,21 @@ fn bracket_label(s: &str) -> String {
 /// The caller must ensure the concept exists.
 pub fn tree(project: &Project, root_id: Option<ConceptId>) -> String {
     let mut out = String::from("@startmindmap\n");
+    let mut seen = HashSet::new();
 
     match root_id {
         Some(id) => {
             let concept = project.get_concept(id).expect("caller validated existence");
-            write_mindmap_node(&mut out, project, concept, 1);
+            write_mindmap_node(&mut out, project, concept, 1, &mut seen);
         }
         None => {
             let roots = project.roots();
             if roots.len() == 1 {
-                write_mindmap_node(&mut out, project, roots[0], 1);
+                write_mindmap_node(&mut out, project, roots[0], 1, &mut seen);
             } else {
                 writeln!(out, "* Project").unwrap();
                 for root in roots {
-                    write_mindmap_node(&mut out, project, root, 2);
+                    write_mindmap_node(&mut out, project, root, 2, &mut seen);
                 }
             }
         }
@@ -60,14 +79,25 @@ pub fn tree(project: &Project, root_id: Option<ConceptId>) -> String {
     out
 }
 
-fn write_mindmap_node(out: &mut String, project: &Project, concept: &Concept, depth: usize) {
+/// One mindmap node and its subtree. `seen` guards the walk: a concept is
+/// written once, so a parent cycle in unvalidated data cannot recurse forever.
+fn write_mindmap_node(
+    out: &mut String,
+    project: &Project,
+    concept: &Concept,
+    depth: usize,
+    seen: &mut HashSet<ConceptId>,
+) {
+    if !seen.insert(concept.id) {
+        return;
+    }
     for _ in 0..depth {
         out.push('*');
     }
-    writeln!(out, " {}", one_line(&concept.name)).unwrap();
+    writeln!(out, " {}", label(&concept.name)).unwrap();
 
     for child in project.children_of(concept.id) {
-        write_mindmap_node(out, project, child, depth + 1);
+        write_mindmap_node(out, project, child, depth + 1, seen);
     }
 }
 
@@ -102,7 +132,7 @@ pub fn dag(project: &Project, root_id: Option<TaskId>) -> String {
         writeln!(
             out,
             "component \"{}\" as t{}{}",
-            quoted_label(&task.name),
+            label(&task.name),
             task.id,
             stereotype
         )
@@ -204,11 +234,11 @@ pub fn gantt(chart: &Chart) -> (String, Vec<String>) {
             // is an error.
             let mut constraints = String::new();
             for row in &chart.rows {
-                let label = bracket_label(&row.name);
+                let name = label(&row.name);
                 let bars = bars_before(row, &by_id);
                 match row.kind {
                     RowKind::Bar => {
-                        writeln!(body, "[{label}] as [t{}] lasts {}", row.id, length(row)).unwrap();
+                        writeln!(body, "[{name}] as [t{}] lasts {}", row.id, length(row)).unwrap();
                         for bar in &bars {
                             writeln!(constraints, "[t{}] starts at [t{bar}]'s end", row.id)
                                 .unwrap();
@@ -223,11 +253,11 @@ pub fn gantt(chart: &Chart) -> (String, Vec<String>) {
                             Some(bar) => {
                                 writeln!(
                                     body,
-                                    "[{label}] as [t{}] happens at [t{bar}]'s end",
+                                    "[{name}] as [t{}] happens at [t{bar}]'s end",
                                     row.id
                                 )
                             }
-                            None => writeln!(body, "[{label}] as [t{}] happens at D+0", row.id),
+                            None => writeln!(body, "[{name}] as [t{}] happens at D+0", row.id),
                         }
                         .unwrap();
                     }
@@ -251,17 +281,17 @@ pub fn gantt(chart: &Chart) -> (String, Vec<String>) {
                 writeln!(body, "Project starts {start}").unwrap();
             }
             for row in &chart.rows {
-                let label = bracket_label(&row.name);
+                let name = label(&row.name);
                 let due = row.due.expect("a due-date chart row has a due day");
                 match row.kind {
                     RowKind::Bar => writeln!(
                         body,
-                        "[{label}] as [t{}] lasts {} and ends {due}",
+                        "[{name}] as [t{}] lasts {} and ends {due}",
                         row.id,
                         length(row)
                     ),
                     RowKind::Milestone => {
-                        writeln!(body, "[{label}] as [t{}] happens {due}", row.id)
+                        writeln!(body, "[{name}] as [t{}] happens {due}", row.id)
                     }
                 }
                 .unwrap();
@@ -356,6 +386,7 @@ fn colour(out: &mut String, row: &ChartRow) {
 /// The caller must ensure the concept exists.
 pub fn wbs(project: &Project, root_id: Option<ConceptId>) -> String {
     let mut out = String::from("@startwbs\n");
+    let mut seen = HashSet::new();
 
     // Build map: concept_id -> tasks linked to it
     let mut concept_tasks: HashMap<ConceptId, Vec<&Task>> = HashMap::new();
@@ -371,7 +402,7 @@ pub fn wbs(project: &Project, root_id: Option<ConceptId>) -> String {
     match root_id {
         Some(id) => {
             let concept = project.get_concept(id).expect("caller validated existence");
-            write_wbs_concept(&mut out, project, concept, &concept_tasks, 1);
+            write_wbs_concept(&mut out, project, concept, &concept_tasks, 1, &mut seen);
         }
         None => {
             let roots = project.roots();
@@ -382,16 +413,16 @@ pub fn wbs(project: &Project, root_id: Option<ConceptId>) -> String {
                 .collect();
 
             if roots.len() == 1 && unlinked.is_empty() {
-                write_wbs_concept(&mut out, project, roots[0], &concept_tasks, 1);
+                write_wbs_concept(&mut out, project, roots[0], &concept_tasks, 1, &mut seen);
             } else if !roots.is_empty() || !unlinked.is_empty() {
                 writeln!(out, "* Project").unwrap();
                 for root in &roots {
-                    write_wbs_concept(&mut out, project, root, &concept_tasks, 2);
+                    write_wbs_concept(&mut out, project, root, &concept_tasks, 2, &mut seen);
                 }
                 if !unlinked.is_empty() {
                     writeln!(out, "** Unlinked").unwrap();
                     for task in &unlinked {
-                        writeln!(out, "*** {}", one_line(&task.name)).unwrap();
+                        writeln!(out, "*** {}", label(&task.name)).unwrap();
                     }
                 }
             }
@@ -408,11 +439,15 @@ fn write_wbs_concept(
     concept: &Concept,
     concept_tasks: &HashMap<ConceptId, Vec<&Task>>,
     depth: usize,
+    seen: &mut HashSet<ConceptId>,
 ) {
+    if !seen.insert(concept.id) {
+        return;
+    }
     for _ in 0..depth {
         out.push('*');
     }
-    writeln!(out, " {}", one_line(&concept.name)).unwrap();
+    writeln!(out, " {}", label(&concept.name)).unwrap();
 
     // Tasks linked to this concept as leaves
     if let Some(tasks) = concept_tasks.get(&concept.id) {
@@ -420,12 +455,12 @@ fn write_wbs_concept(
             for _ in 0..=depth {
                 out.push('*');
             }
-            writeln!(out, " {}", one_line(&task.name)).unwrap();
+            writeln!(out, " {}", label(&task.name)).unwrap();
         }
     }
 
     for child in project.children_of(concept.id) {
-        write_wbs_concept(out, project, child, concept_tasks, depth + 1);
+        write_wbs_concept(out, project, child, concept_tasks, depth + 1, seen);
     }
 }
 
@@ -893,17 +928,59 @@ mod tests {
     }
 
     #[test]
-    fn label_sanitisers_are_minimal() {
-        // Ordinary names must pass through untouched — the fix must not
-        // rewrite the 184 real names in a live project.
-        for name in ["Plain name", "Fix (10.0.7.0/24) overlap", "a - b — c"] {
-            assert_eq!(one_line(name), name);
-            assert_eq!(quoted_label(name), name);
-            assert_eq!(bracket_label(name), name);
+    fn labels_leave_ordinary_names_alone() {
+        // Ordinary names pass through untouched, so diagrams of a real
+        // project stay readable as source.
+        for name in [
+            "Plain name",
+            "Fix (10.0.7.0/24) overlap",
+            "a - b — c",
+            "mindtask 0.14.1: read version before the strict parse (F6)",
+            "snake_case a/b x*y, it's ok; v1.2",
+            "日本語 🚀",
+        ] {
+            assert_eq!(label(name), name);
         }
-        assert_eq!(one_line("a\n b\tc"), "a b c");
-        assert_eq!(quoted_label(r#"say "hi""#), "say 'hi'");
-        assert_eq!(bracket_label("[x]"), "(x)");
-        assert_eq!(one_line("  "), UNNAMED);
+        assert_eq!(label("a\n b\tc"), "a b c");
+        assert_eq!(label("  "), UNNAMED);
+    }
+
+    #[test]
+    fn labels_write_markup_characters_by_code_point() {
+        for (name, want) in [
+            ("end\\", "end<U+005C>"),
+            ("a \\n b", "a <U+005C>n b"),
+            ("<b>x</b>", "<U+003C>b<U+003E>x<U+003C>/b<U+003E>"),
+            (
+                "**b** --s--",
+                "<U+002A><U+002A>b<U+002A><U+002A> <U+002D><U+002D>s<U+002D><U+002D>",
+            ),
+            ("%date()", "<U+0025>date()"),
+            (
+                "[[http://x]]",
+                "<U+005B><U+005B>http:<U+002F><U+002F>x<U+005D><U+005D>",
+            ),
+            ("say \"hi\"", "say <U+0022>hi<U+0022>"),
+            (":multi;", "<U+003A>multi;"),
+            ("- dash", "<U+002D> dash"),
+            ("'c", "<U+0027>c"),
+            ("<U+0041>", "<U+003C>U+0041<U+003E>"),
+        ] {
+            assert_eq!(label(name), want, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_concept_cycle_does_not_recurse_forever() {
+        // A hand-edited file can hold a parent cycle; load rejects it, but
+        // the exporters must not hang on in-memory data either.
+        let mut p = Project::new();
+        p.add_concept("a".into(), None, None).unwrap();
+        p.add_concept("b".into(), Some(ConceptId(1)), None).unwrap();
+        p.concepts[0].parent = Some(ConceptId(2));
+        let t = tree(&p, Some(ConceptId(1)));
+        assert_eq!(t.matches(" a\n").count(), 1, "{t}");
+        let w = wbs(&p, Some(ConceptId(1)));
+        assert_eq!(w.matches(" a\n").count(), 1, "{w}");
     }
 }
