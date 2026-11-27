@@ -522,6 +522,23 @@ fn save_project(path: &Path, project: &mindtask::model::project::Project) -> Res
         .inspect_err(|_| out::discard())
 }
 
+/// A check command found problems: `validate` on an invalid project or a
+/// broken ref. Exits with status 3, apart from the runtime errors' 1.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct CheckFailed(pub String);
+
+/// The process exit status for an error returned by [`run`]: 3 when a check
+/// failed, 1 for every other runtime error. (Usage errors exit 2 from clap,
+/// before [`run`] returns.)
+pub fn exit_code(err: &anyhow::Error) -> u8 {
+    if err.downcast_ref::<CheckFailed>().is_some() {
+        3
+    } else {
+        1
+    }
+}
+
 /// Run the command, then write its buffered output (see [`out`]). Output
 /// reaches stdout only after any save, and a closed pipe ends quietly.
 pub fn run() -> Result<()> {
@@ -530,228 +547,189 @@ pub fn run() -> Result<()> {
     result.and(flushed)
 }
 
+/// The one load site and the one save site.
+///
+/// Every command but `init` loads the project here, runs against it, and the
+/// project is saved here if — and only if — the command changed it. Handlers
+/// never decide whether to save, so a no-op (`task state` to the state a task
+/// already has, `config wrap-width --clear` when none is set) leaves the file
+/// untouched, and a dry run must rehearse on a copy.
 fn dispatch() -> Result<()> {
     let Cli { file, command } = Cli::parse();
     let file = file.as_deref();
 
+    if let Command::Init { timezone } = command {
+        return project::init(file, timezone);
+    }
+    let path = resolve_project_file(file)?;
+    // Input first: the load-to-save window must not include the time a
+    // producer piped into `import -` takes to run.
+    let graph = match &command {
+        Command::Import { input, .. } => Some(import::read_input(input)?),
+        _ => None,
+    };
+    let mut proj = if matches!(command, Command::Validate) {
+        // Without the validating wrapper, so `validate` can produce its own
+        // diagnostic instead of being blocked by load_project's check.
+        mindtask::store::json::load(&path)
+            .with_context(|| format!("failed to load project from {}", path.display()))?
+    } else {
+        load_project(&path)?
+    };
+    let loaded = proj.clone();
+    execute(command, &mut proj, &path, graph)?;
+    if proj != loaded {
+        save_project(&path, &proj)?;
+    }
+    Ok(())
+}
+
+/// Run one command against the loaded project.
+fn execute(
+    command: Command,
+    proj: &mut mindtask::model::project::Project,
+    path: &Path,
+    graph: Option<mindtask::import::GraphInput>,
+) -> Result<()> {
     match command {
-        Command::Init { timezone } => project::init(file, timezone),
+        Command::Init { .. } => unreachable!("init is handled before loading"),
         Command::Report {
             description,
             state,
             format,
-        } => {
-            let path = resolve_project_file(file)?;
-            let proj = load_project(&path)?;
-            report::run(
-                &proj,
+        } => report::run(
+            proj,
+            &StateFilter::new(&state),
+            description.unwrap_or_default(),
+            format,
+        ),
+        Command::Schedule { critical, format } => schedule::run(proj, critical, format),
+        Command::Validate => project::validate(proj, mindtask::refs::base_dir(path)),
+        Command::Concept(cmd) => match cmd {
+            ConceptCommand::Add {
+                name,
+                parent,
+                description,
+                refs,
+            } => concept::add(proj, name, parent, description, refs),
+            ConceptCommand::Rm { id } => concept::remove(proj, id),
+            ConceptCommand::Edit {
+                id,
+                name,
+                description,
+                clear_description,
+            } => concept::edit(proj, id, name, description, clear_description),
+            ConceptCommand::Mv {
+                id,
+                parent,
+                before,
+                after,
+            } => concept::mv(proj, id, parent, before, after),
+            ConceptCommand::Ls => {
+                concept::list(proj);
+                Ok(())
+            }
+            ConceptCommand::Tree {
+                id,
+                description,
+                format,
+            } => concept::tree(proj, id, description.unwrap_or_default(), format),
+            ConceptCommand::Show { id } => concept::show(proj, id),
+            ConceptCommand::Report {
+                id,
+                description,
+                state,
+            } => concept::report(
+                proj,
+                id,
+                description.unwrap_or_default(),
+                &StateFilter::new(&state),
+            ),
+            ConceptCommand::Normalize { dry_run } => concept::normalize(proj, dry_run),
+        },
+        Command::Task(cmd) => match cmd {
+            TaskCommand::Add {
+                name,
+                description,
+                duration,
+                due,
+                concepts,
+                refs,
+            } => task::add(proj, name, description, duration, due, concepts, refs),
+            TaskCommand::Edit {
+                id,
+                name,
+                description,
+                clear_description,
+                duration,
+                clear_duration,
+            } => task::edit(
+                proj,
+                id,
+                name,
+                description,
+                clear_description,
+                duration,
+                clear_duration,
+            ),
+            TaskCommand::Rm { id } => task::remove(proj, id),
+            TaskCommand::Ls {
+                state,
+                description,
+                format,
+            } => task::list(
+                proj,
                 &StateFilter::new(&state),
                 description.unwrap_or_default(),
                 format,
-            )
-        }
-        Command::Schedule { critical, format } => {
-            let path = resolve_project_file(file)?;
-            let proj = load_project(&path)?;
-            schedule::run(&proj, critical, format)
-        }
-        Command::Validate => {
-            let path = resolve_project_file(file)?;
-            // Load without the validating wrapper so this command can produce its
-            // own diagnostic instead of being blocked by load_project's check.
-            let proj = mindtask::store::json::load(&path)
-                .with_context(|| format!("failed to load project from {}", path.display()))?;
-            project::validate(&proj, mindtask::refs::base_dir(&path))
-        }
-        Command::Concept(cmd) => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            match cmd {
-                ConceptCommand::Add {
-                    name,
-                    parent,
-                    description,
-                    refs,
-                } => concept::add(&mut proj, name, parent, description, refs)?,
-                ConceptCommand::Rm { id } => concept::remove(&mut proj, id)?,
-                ConceptCommand::Edit {
-                    id,
-                    name,
-                    description,
-                    clear_description,
-                } => concept::edit(&mut proj, id, name, description, clear_description)?,
-                ConceptCommand::Mv {
-                    id,
-                    parent,
-                    before,
-                    after,
-                } => concept::mv(&mut proj, id, parent, before, after)?,
-                ConceptCommand::Ls => {
-                    concept::list(&proj);
-                    return Ok(());
-                }
-                ConceptCommand::Tree {
-                    id,
-                    description,
-                    format,
-                } => {
-                    concept::tree(&proj, id, description.unwrap_or_default(), format)?;
-                    return Ok(());
-                }
-                ConceptCommand::Show { id } => {
-                    concept::show(&proj, id)?;
-                    return Ok(());
-                }
-                ConceptCommand::Report {
-                    id,
-                    description,
-                    state,
-                } => {
-                    concept::report(
-                        &proj,
-                        id,
-                        description.unwrap_or_default(),
-                        &StateFilter::new(&state),
-                    )?;
-                    return Ok(());
-                }
-                ConceptCommand::Normalize { dry_run } => {
-                    concept::normalize(&mut proj, dry_run)?;
-                    if dry_run {
-                        return Ok(());
-                    }
-                }
-            }
-            save_project(&path, &proj)
-        }
-        Command::Task(cmd) => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            match cmd {
-                TaskCommand::Add {
-                    name,
-                    description,
-                    duration,
-                    due,
-                    concepts,
-                    refs,
-                } => task::add(&mut proj, name, description, duration, due, concepts, refs)?,
-                TaskCommand::Edit {
-                    id,
-                    name,
-                    description,
-                    clear_description,
-                    duration,
-                    clear_duration,
-                } => task::edit(
-                    &mut proj,
-                    id,
-                    name,
-                    description,
-                    clear_description,
-                    duration,
-                    clear_duration,
-                )?,
-                TaskCommand::Rm { id } => task::remove(&mut proj, id)?,
-                TaskCommand::Ls {
-                    state,
-                    description,
-                    format,
-                } => {
-                    task::list(
-                        &proj,
-                        &StateFilter::new(&state),
-                        description.unwrap_or_default(),
-                        format,
-                    )?;
-                    return Ok(());
-                }
-                TaskCommand::Show { id } => {
-                    task::show(&proj, id)?;
-                    return Ok(());
-                }
-                TaskCommand::State { id, state } => task::set_state(&mut proj, id, state)?,
-                TaskCommand::Due { id, date, clear } => task::set_due(&mut proj, id, date, clear)?,
-            }
-            save_project(&path, &proj)
-        }
-        Command::Depend(cmd) => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            match cmd {
-                DependCommand::Add {
-                    task_id,
-                    depends_on,
-                } => task::add_dep(&mut proj, task_id, depends_on)?,
-                DependCommand::Rm {
-                    task_id,
-                    depends_on,
-                } => task::remove_dep(&mut proj, task_id, depends_on)?,
-            }
-            save_project(&path, &proj)
-        }
+            ),
+            TaskCommand::Show { id } => task::show(proj, id),
+            TaskCommand::State { id, state } => task::set_state(proj, id, state),
+            TaskCommand::Due { id, date, clear } => task::set_due(proj, id, date, clear),
+        },
+        Command::Depend(cmd) => match cmd {
+            DependCommand::Add {
+                task_id,
+                depends_on,
+            } => task::add_dep(proj, task_id, depends_on),
+            DependCommand::Rm {
+                task_id,
+                depends_on,
+            } => task::remove_dep(proj, task_id, depends_on),
+        },
         Command::Link {
             task_id,
             concept_id,
-        } => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            task::link(&mut proj, task_id, concept_id)?;
-            save_project(&path, &proj)
-        }
+        } => task::link(proj, task_id, concept_id),
         Command::Unlink {
             task_id,
             concept_id,
-        } => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            task::unlink(&mut proj, task_id, concept_id)?;
-            save_project(&path, &proj)
-        }
-        Command::Ref(cmd) => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            let modified = match cmd {
-                RefCommand::Add { uri, task, concept } => {
-                    reference::add(&mut proj, ref_owner(task, concept), &uri)?
-                }
-                RefCommand::Rm { uri, task, concept } => {
-                    reference::rm(&mut proj, ref_owner(task, concept), &uri)?
-                }
-                RefCommand::Ls { broken } => {
-                    reference::ls(&proj, mindtask::refs::base_dir(&path), broken);
-                    false
-                }
-                RefCommand::Mv { old, new, dry_run } => {
-                    reference::mv(&mut proj, &old, &new, dry_run)?
-                }
-            };
-            if modified {
-                save_project(&path, &proj)?;
+        } => task::unlink(proj, task_id, concept_id),
+        Command::Ref(cmd) => match cmd {
+            RefCommand::Add { uri, task, concept } => {
+                reference::add(proj, ref_owner(task, concept), &uri)
             }
-            Ok(())
-        }
+            RefCommand::Rm { uri, task, concept } => {
+                reference::rm(proj, ref_owner(task, concept), &uri)
+            }
+            RefCommand::Ls { broken } => {
+                reference::ls(proj, mindtask::refs::base_dir(path), broken);
+                Ok(())
+            }
+            RefCommand::Mv { old, new, dry_run } => reference::mv(proj, &old, &new, dry_run),
+        },
         Command::Import {
-            input,
             under,
             min_docs,
             reparent,
             dry_run,
+            ..
         } => {
-            let path = resolve_project_file(file)?;
-            // Input first: the load-to-save window must not include the time
-            // a producer piped into `import -` takes to run.
-            let graph = import::read_input(&input)?;
-            let mut proj = load_project(&path)?;
-            if import::run(&mut proj, &graph, under, min_docs, reparent, dry_run)? {
-                save_project(&path, &proj)?;
-            }
-            Ok(())
+            let graph = graph.expect("import input is read before loading");
+            import::run(proj, &graph, under, min_docs, reparent, dry_run)
         }
         Command::Search { query, description } => {
-            let path = resolve_project_file(file)?;
-            let proj = load_project(&path)?;
-            search::search(&proj, &query, description);
+            search::search(proj, &query, description);
             Ok(())
         }
         Command::Export {
@@ -759,29 +737,16 @@ fn dispatch() -> Result<()> {
             diagram,
             root,
         } => {
-            let path = resolve_project_file(file)?;
-            let proj = load_project(&path)?;
-            let output = mindtask::export::render(&proj, format, diagram, root.as_deref())
+            let output = mindtask::export::render(proj, format, diagram, root.as_deref())
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             say_raw!("{output}");
             Ok(())
         }
-        Command::Config(cmd) => {
-            let path = resolve_project_file(file)?;
-            let mut proj = load_project(&path)?;
-            match cmd {
-                ConfigCommand::Timezone { timezone, show } => {
-                    if config::timezone(&mut proj, timezone, show)? {
-                        save_project(&path, &proj)?;
-                    }
-                }
-                ConfigCommand::WrapWidth { width, clear, show } => {
-                    if config::wrap_width(&mut proj, width, clear, show)? {
-                        save_project(&path, &proj)?;
-                    }
-                }
+        Command::Config(cmd) => match cmd {
+            ConfigCommand::Timezone { timezone, show } => config::timezone(proj, timezone, show),
+            ConfigCommand::WrapWidth { width, clear, show } => {
+                config::wrap_width(proj, width, clear, show)
             }
-            Ok(())
-        }
+        },
     }
 }

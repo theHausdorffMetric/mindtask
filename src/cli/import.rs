@@ -29,8 +29,8 @@ pub fn read_input(input: &Path) -> Result<GraphInput> {
     }
 }
 
-/// Project and merge an already-read graph. Returns `true` when the project
-/// was modified (so the caller knows whether to save).
+/// Project and merge an already-read graph. A dry run rehearses on a copy and
+/// leaves `proj` untouched.
 pub fn run(
     proj: &mut Project,
     graph: &GraphInput,
@@ -38,13 +38,13 @@ pub fn run(
     min_docs: usize,
     reparent: bool,
     dry_run: bool,
-) -> Result<bool> {
+) -> Result<()> {
     let projection = project_tree(graph, min_docs);
     print_projection(&projection);
 
     if projection.concepts.is_empty() {
         say!("nothing to import (no is-a-connected concepts above --min-docs).");
-        return Ok(false);
+        return Ok(());
     }
 
     // Dry run: rehearse against a copy so the report is the real one.
@@ -53,12 +53,12 @@ pub fn run(
         let report = apply(&mut copy, under, &projection, reparent)?;
         print_report(&report);
         say!("\ndry-run: nothing was saved.");
-        return Ok(false);
+        return Ok(());
     }
 
     let report = apply(proj, under, &projection, reparent)?;
     print_report(&report);
-    Ok(true)
+    Ok(())
 }
 
 fn print_projection(p: &Projection) {

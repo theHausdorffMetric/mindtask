@@ -36,6 +36,17 @@ not published; it ships here. File format unchanged.
   callers could see one.
 
 ### Changed
+- **A command saves only when it changed the project** (A2, S6 of the 0.9.0
+  review). The project is loaded in one place and saved in one place, if and
+  only if it differs from what was loaded; handlers no longer decide. Writes
+  that change nothing (`task state` to the current state, `link` twice,
+  `config wrap-width --clear` when unset, `ref mv` with no match) leave the
+  file untouched, and a version-1 file is re-stamped `2` only by a real
+  change. `ref mv --dry-run` now rehearses on a copy (it renamed the loaded
+  project and relied on the caller not saving).
+- **Exit status 3 when a check fails**: `validate` on a structural problem or
+  a broken ref exits 3 (was 1). Runtime errors stay 1 and usage errors 2.
+- `Project` and `Task` implement `PartialEq`.
 - **Minimum supported Rust version is 1.89**, down from an untested 1.98, and
   now tested (`just test-msrv`, and in CI).
 

@@ -169,7 +169,7 @@ pub type Result<T> = std::result::Result<T, ProjectError>;
 ///
 /// Unknown fields are refused on load so a file written by a newer mindtask is
 /// rejected rather than read with data silently dropped on the next save.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
     /// File-format version — see [`FORMAT_VERSION`].

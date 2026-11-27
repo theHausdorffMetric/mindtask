@@ -7,7 +7,7 @@ use mindtask::model::project::Project;
 use mindtask::refs;
 use mindtask::store::json;
 
-use super::PROJECT_FILE;
+use super::{CheckFailed, PROJECT_FILE};
 
 /// Create a new, empty project file: at `target` when `-f` names one,
 /// otherwise `.mindtask.json` in the current directory. An existing file is
@@ -44,7 +44,7 @@ pub fn init(target: Option<&Path>, timezone: String) -> Result<()> {
 /// stops an operational command (only `validate` runs this check).
 pub fn validate(project: &Project, base: &Path) -> Result<()> {
     if let Err(msg) = validate_project(project) {
-        anyhow::bail!("Validation failed: {}", msg);
+        anyhow::bail!(CheckFailed(format!("Validation failed: {msg}")));
     }
 
     let broken = refs::check(project, base);
@@ -69,5 +69,8 @@ pub fn validate(project: &Project, base: &Path) -> Result<()> {
             b.resolved.display()
         );
     }
-    anyhow::bail!("Validation failed: {} broken ref(s)", broken.len());
+    anyhow::bail!(CheckFailed(format!(
+        "Validation failed: {} broken ref(s)",
+        broken.len()
+    )));
 }

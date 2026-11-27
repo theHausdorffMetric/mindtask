@@ -50,7 +50,7 @@ impl std::str::FromStr for TaskState {
 ///
 /// Unknown fields are refused on load so a file written by a newer mindtask is
 /// rejected rather than read with data silently dropped on the next save.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Task {
     /// Unique identifier.

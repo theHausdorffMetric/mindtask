@@ -24,21 +24,21 @@ pub(super) fn print_refs(refs: &[String]) {
     }
 }
 
-/// Attach a ref. Returns `true` (the project was modified) on success.
-pub fn add(project: &mut Project, owner: RefOwner, uri: &str) -> Result<bool> {
+/// Attach a ref.
+pub fn add(project: &mut Project, owner: RefOwner, uri: &str) -> Result<()> {
     project.add_ref(owner, uri).context("failed to add ref")?;
     // Echo the stored value: the model trims it.
     say!("Added ref '{}' to {owner}", uri.trim());
-    Ok(true)
+    Ok(())
 }
 
-/// Detach a ref. Returns `true` (the project was modified) on success.
-pub fn rm(project: &mut Project, owner: RefOwner, uri: &str) -> Result<bool> {
+/// Detach a ref.
+pub fn rm(project: &mut Project, owner: RefOwner, uri: &str) -> Result<()> {
     project
         .remove_ref(owner, uri)
         .context("failed to remove ref")?;
     say!("Removed ref '{}' from {owner}", uri.trim());
-    Ok(true)
+    Ok(())
 }
 
 /// The citation table: every ref with its owner and status. With
@@ -97,9 +97,8 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
 
 /// Rewrite every ref whose path part is `old` to `new`, keeping fragments —
 /// the remedy for a cited page being renamed. Lists what changes; with
-/// `dry_run` the project is left unsaved (the caller checks the return value).
-/// Returns `true` when refs were rewritten and the project should be saved.
-pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<bool> {
+/// `dry_run` the rename is rehearsed on a copy and the project is untouched.
+pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<()> {
     let old = old.trim();
     let affected: Vec<(RefOwner, String)> = project
         .refs()
@@ -107,12 +106,21 @@ pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<
         .map(|(owner, r)| (owner, r.to_string()))
         .collect();
 
-    let n = project
+    // A dry run renames on a copy: the caller saves whenever the project
+    // changed, so the real one must stay as it is.
+    let mut rehearsal;
+    let target = if dry_run {
+        rehearsal = project.clone();
+        &mut rehearsal
+    } else {
+        project
+    };
+    let n = target
         .rename_ref(old, new)
         .context("failed to rename ref")?;
     if n == 0 {
         say!("No refs with path '{old}'.");
-        return Ok(false);
+        return Ok(());
     }
 
     let verb = if dry_run { "Would rewrite" } else { "Rewrote" };
@@ -129,5 +137,5 @@ pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<
         };
         say!("  {:<width$}  {before} -> {after}", owner.to_string());
     }
-    Ok(!dry_run)
+    Ok(())
 }

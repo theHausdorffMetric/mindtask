@@ -60,6 +60,9 @@ so upgrade every machine that writes a shared project file before the first
   not report it as remaining time or a finish date.
 - Output is printed after the save, so `| head` cannot interrupt a write; a
   reader that closes the pipe early ends the command quietly.
+- A command writes the file only when it changed the project, so a no-op
+  (`task state` to the current state) leaves `git diff` empty. Exit status:
+  0 success, 1 runtime error, 2 usage error, 3 `validate` found a problem.
 
 ## Command reference
 
@@ -67,7 +70,7 @@ so upgrade every machine that writes a shared project file before the first
 
 ```
 mindtask init [--timezone <IANA>]     # Create .mindtask.json (or the file named by -f)
-mindtask validate                     # Check file integrity + that every relative ref's file exists (non-zero on a broken ref)
+mindtask validate                     # Check file integrity + that every relative ref's file exists (exit 3 when a check fails)
 mindtask config timezone [TZ]         # Get/set timezone (--show to display)
 mindtask config wrap-width [COLS]     # Get/set description wrap width (--show to display, --clear to auto-detect)
 mindtask report [-d[=short|full]] [--state <STATE,...>] [--format text|md|json]  # Whole project: concept tree + tasks grouped by concept in tree order; -d adds descriptions to both halves

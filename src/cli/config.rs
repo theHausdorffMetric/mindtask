@@ -3,14 +3,13 @@ use anyhow::{Context, Result};
 use mindtask::model::project::Project;
 
 /// Handle the `config timezone` subcommand.
-/// Returns `true` if the project was modified and needs saving.
-pub fn timezone(project: &mut Project, timezone: Option<String>, show: bool) -> Result<bool> {
+pub fn timezone(project: &mut Project, timezone: Option<String>, show: bool) -> Result<()> {
     if show || timezone.is_none() {
         match &project.timezone {
             Some(tz) => say!("Timezone: {}", tz),
             None => say!("Timezone: not set (defaults to UTC)"),
         }
-        return Ok(false);
+        return Ok(());
     }
 
     let tz = timezone.unwrap();
@@ -18,21 +17,20 @@ pub fn timezone(project: &mut Project, timezone: Option<String>, show: bool) -> 
 
     project.timezone = Some(tz.clone());
     say!("Set timezone to {}", tz);
-    Ok(true)
+    Ok(())
 }
 
 /// Handle the `config wrap-width` subcommand.
-/// Returns `true` if the project was modified and needs saving.
 pub fn wrap_width(
     project: &mut Project,
     width: Option<u32>,
     clear: bool,
     show: bool,
-) -> Result<bool> {
+) -> Result<()> {
     if clear {
         project.wrap_width = None;
         say!("Cleared wrap width (descriptions follow the terminal width, falling back to 80)");
-        return Ok(true);
+        return Ok(());
     }
 
     if show || width.is_none() {
@@ -40,7 +38,7 @@ pub fn wrap_width(
             Some(w) => say!("Wrap width: {}", w),
             None => say!("Wrap width: not set (follows terminal width, falls back to 80)"),
         }
-        return Ok(false);
+        return Ok(());
     }
 
     let w = width.unwrap();
@@ -50,5 +48,5 @@ pub fn wrap_width(
 
     project.wrap_width = Some(w);
     say!("Set wrap width to {}", w);
-    Ok(true)
+    Ok(())
 }

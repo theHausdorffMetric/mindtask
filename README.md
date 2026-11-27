@@ -72,6 +72,20 @@ mindtask report [-d|--description[=short|full]] [--state <STATE,...>] [--format 
 
 Any command accepts the global `-f`/`--file <PATH>` flag to target a specific project file instead of searching from the current directory.
 
+A command writes the project file only when it changed the project: reads,
+dry runs, and writes that change nothing (`task state` to the state a task
+already has, `link` to a concept already linked) leave the file — and its git
+diff — untouched.
+
+The exit status tells failures apart:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Runtime error: unknown ID, refused change, unreadable or invalid file |
+| 2 | Usage error: unknown command, missing or malformed argument |
+| 3 | A check failed: `validate` found a structural problem or a broken ref |
+
 ### Concepts
 
 Concepts form a tree (each concept has at most one parent).
