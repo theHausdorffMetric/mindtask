@@ -41,9 +41,9 @@ fn format_due(due: &jiff::Zoned, project: &Project) -> String {
     let tz_name = project.timezone_or_utc();
     if let Ok(tz) = jiff::tz::TimeZone::get(tz_name) {
         let converted = due.with_time_zone(tz);
-        format!("{}", converted)
+        format!("{converted}")
     } else {
-        format!("{}", due)
+        format!("{due}")
     }
 }
 
@@ -79,8 +79,7 @@ pub(super) fn row_cells(row: &TaskRow) -> Vec<String> {
     let due = row
         .due
         .as_ref()
-        .map(format_due_short)
-        .unwrap_or_else(|| "-".to_string());
+        .map_or_else(|| "-".to_string(), format_due_short);
     vec![
         row.id.to_string(),
         row.name.clone(),
@@ -279,7 +278,7 @@ fn list_text(project: &Project, listing: &TaskListing, desc: DescMode) {
 pub fn show(project: &Project, id: TaskId) -> Result<()> {
     let task = project
         .get_task(id)
-        .ok_or_else(|| anyhow::anyhow!("task {} not found", id))?;
+        .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
 
     say!("ID:          {}", task.id);
     say!("Name:        {}", task.name);
@@ -311,11 +310,8 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
             .depends_on
             .iter()
             .map(|d| {
-                let name = project
-                    .get_task(*d)
-                    .map(|t| t.name.as_str())
-                    .unwrap_or("???");
-                format!("{} {{{}}}", name, d)
+                let name = project.get_task(*d).map_or("???", |t| t.name.as_str());
+                format!("{name} {{{d}}}")
             })
             .collect();
         say!("Depends on:  {}", dep_strs.join(", "));
@@ -326,11 +322,8 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
             .concepts
             .iter()
             .map(|c| {
-                let name = project
-                    .get_concept(*c)
-                    .map(|co| co.name.as_str())
-                    .unwrap_or("???");
-                format!("{} {{{}}}", name, c)
+                let name = project.get_concept(*c).map_or("???", |co| co.name.as_str());
+                format!("{name} {{{c}}}")
             })
             .collect();
         say!("Concepts:    {}", concept_strs.join(", "));

@@ -22,9 +22,9 @@ pub fn resolve_wrap_width(project: &Project) -> usize {
     if let Some(w) = project.wrap_width {
         return (w as usize).max(MIN_WRAP_WIDTH);
     }
-    terminal_size::terminal_size()
-        .map(|(terminal_size::Width(w), _)| w as usize)
-        .unwrap_or(DEFAULT_WRAP_WIDTH)
+    terminal_size::terminal_size().map_or(DEFAULT_WRAP_WIDTH, |(terminal_size::Width(w), _)| {
+        w as usize
+    })
 }
 
 /// Hard-wrap `text` to `width` columns, breaking at the column limit even
@@ -313,7 +313,7 @@ fn render_row(cells: &[String], widths: &[usize], gutter: &str) -> String {
         .iter()
         .enumerate()
         .map(|(i, &w)| {
-            let cell = truncate(cells.get(i).map(String::as_str).unwrap_or(""), w);
+            let cell = truncate(cells.get(i).map_or("", String::as_str), w);
             if i == last {
                 cell
             } else {

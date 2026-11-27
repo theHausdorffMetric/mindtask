@@ -38,8 +38,7 @@ impl std::str::FromStr for TaskState {
             "in_progress" => Ok(Self::InProgress),
             "done" => Ok(Self::Done),
             _ => Err(format!(
-                "invalid state '{}': expected 'todo', 'in_progress', or 'done'",
-                s
+                "invalid state '{s}': expected 'todo', 'in_progress', or 'done'"
             )),
         }
     }

@@ -154,10 +154,7 @@ pub fn normalize(project: &mut Project, dry_run: bool) -> Result<()> {
         }
         say!("Planned renumbering (dry run — no changes written):");
         for (old, new) in plan.pairs.iter().filter(|(o, n)| o != n) {
-            let name = project
-                .get_concept(*old)
-                .map(|c| c.name.as_str())
-                .unwrap_or("???");
+            let name = project.get_concept(*old).map_or("???", |c| c.name.as_str());
             say!("  {old} -> {new}  {name}");
         }
         return Ok(());
@@ -188,10 +185,7 @@ pub fn list(project: &Project) {
         .map(|concept| {
             let parent = match concept.parent {
                 Some(pid) => {
-                    let name = project
-                        .get_concept(pid)
-                        .map(|c| c.name.as_str())
-                        .unwrap_or("???");
+                    let name = project.get_concept(pid).map_or("???", |c| c.name.as_str());
                     format!("{name} {{{pid}}}")
                 }
                 None => "-".to_string(),
@@ -213,7 +207,7 @@ pub fn list(project: &Project) {
 pub fn show(project: &Project, id: ConceptId) -> Result<()> {
     let concept = project
         .get_concept(id)
-        .ok_or_else(|| anyhow::anyhow!("concept {} not found", id))?;
+        .ok_or_else(|| anyhow::anyhow!("concept {id} not found"))?;
 
     say!("ID:          {}", concept.id);
     say!("Name:        {}", concept.name);
@@ -222,10 +216,7 @@ pub fn show(project: &Project, id: ConceptId) -> Result<()> {
     }
     match concept.parent {
         Some(pid) => {
-            let parent_name = project
-                .get_concept(pid)
-                .map(|c| c.name.as_str())
-                .unwrap_or("???");
+            let parent_name = project.get_concept(pid).map_or("???", |c| c.name.as_str());
             say!("Parent:      {} {{{}}}", parent_name, pid);
         }
         None => say!("Parent:      (root)"),
@@ -303,7 +294,7 @@ pub(super) fn tree_text(
         Some(id) => {
             let concept = project
                 .get_concept(id)
-                .ok_or_else(|| anyhow::anyhow!("concept {} not found", id))?;
+                .ok_or_else(|| anyhow::anyhow!("concept {id} not found"))?;
             vec![build_tree(project, concept, show_desc, width, 0)]
         }
         None => project
@@ -391,7 +382,7 @@ pub fn report(
 ) -> Result<()> {
     let root = project
         .get_concept(id)
-        .ok_or_else(|| anyhow::anyhow!("concept {} not found", id))?;
+        .ok_or_else(|| anyhow::anyhow!("concept {id} not found"))?;
 
     // 1. Print concept subtree
     say!("=== Concept Subtree ===");

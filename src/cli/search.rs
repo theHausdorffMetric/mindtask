@@ -43,8 +43,7 @@ fn snippet(text: &str, query: &str, avail: usize) -> Option<String> {
     let start = origin.get(lower_start).copied().unwrap_or(0);
     let end = origin
         .get(lower_end.saturating_sub(1))
-        .map(|&i| i + 1)
-        .unwrap_or(chars.len())
+        .map_or(chars.len(), |&i| i + 1)
         .min(chars.len());
 
     let from = start.saturating_sub(SNIPPET_CONTEXT);
@@ -154,8 +153,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
             .map(|concept| {
                 let parent = concept
                     .parent
-                    .map(|p| p.to_string())
-                    .unwrap_or_else(|| "-".to_string());
+                    .map_or_else(|| "-".to_string(), |p| p.to_string());
                 vec![concept.id.to_string(), concept.name.clone(), parent]
             })
             .collect();

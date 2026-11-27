@@ -87,9 +87,7 @@ fn line(rng: &mut Rng) -> String {
 fn import_keeps_every_kept_edge_and_is_idempotent() {
     for seed in 1..=CASES {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let jsonl: String = (0..rng.below(30) + 1)
-            .map(|_| line(&mut rng) + "\n")
-            .collect();
+        let jsonl: String = (0..=rng.below(30)).map(|_| line(&mut rng) + "\n").collect();
         let min_docs = rng.below(3) as usize;
         let ctx = || format!("seed {seed}, min_docs {min_docs}:\n{jsonl}");
 

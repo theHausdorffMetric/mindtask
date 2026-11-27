@@ -883,7 +883,7 @@ mod tests {
         let p = hostile_project();
         for (what, out) in [("tree", tree(&p, None)), ("wbs", wbs(&p, None))] {
             for line in out.lines() {
-                if line.starts_with("@") || line.is_empty() {
+                if line.starts_with('@') || line.is_empty() {
                     continue;
                 }
                 assert!(

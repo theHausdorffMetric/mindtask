@@ -566,9 +566,8 @@ fn find_project_file() -> Result<PathBuf> {
         Ok(candidate)
     } else {
         anyhow::bail!(
-            "no {} found in the current directory\n\
-             Run 'mindtask init' to create a new project, or pass --file <PATH>.",
-            PROJECT_FILE
+            "no {PROJECT_FILE} found in the current directory\n\
+             Run 'mindtask init' to create a new project, or pass --file <PATH>."
         );
     }
 }

@@ -1586,7 +1586,7 @@ mod tests {
             ProjectError::ControlCharInName('\n')
         ));
         assert!(matches!(
-            p.edit_concept(c, Some("".into()), None).unwrap_err(),
+            p.edit_concept(c, Some(String::new()), None).unwrap_err(),
             ProjectError::EmptyName
         ));
         assert!(matches!(
