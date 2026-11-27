@@ -179,15 +179,27 @@ pub struct Projection {
 /// isolated nodes stay out of the tree. `min_docs` drops weak nodes first.
 pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
     let mut proj = Projection::default();
+    let best = best_parents(input, min_docs, &mut proj);
+    let parent_of = break_cycles(best, &mut proj);
+    let (umbrellas, planned) = assemble(input, &parent_of);
+    proj.concepts = emit(umbrellas, planned);
+    proj
+}
 
-    // Nodes eligible by doc count. Edge endpoints missing from the node list
-    // (defensive) count as docs=0, category unknown.
-    let node_info = |name: &str| -> (usize, Option<String>) {
-        input.nodes.get(name).cloned().unwrap_or((0, None))
-    };
-    let eligible = |name: &str| -> bool { min_docs <= 1 || node_info(name).0 >= min_docs };
+/// A child's surviving parent edge: `child → (parent, weight)`.
+type ParentOf = BTreeMap<String, (String, usize)>;
 
-    // 1. Multi-parent resolution: best edge per child (weight desc, parent asc).
+/// Doc count and top-level category of a node. Edge endpoints missing from
+/// the node list (defensive) count as docs=0, category unknown.
+fn node_info(input: &GraphInput, name: &str) -> (usize, Option<String>) {
+    input.nodes.get(name).cloned().unwrap_or((0, None))
+}
+
+/// Phase 1, multi-parent resolution: the best edge per child (weight desc, then
+/// parent asc), among nodes eligible by doc count. Self-loops are dropped as
+/// cycles of one.
+fn best_parents(input: &GraphInput, min_docs: usize, proj: &mut Projection) -> ParentOf {
+    let eligible = |name: &str| min_docs <= 1 || node_info(input, name).0 >= min_docs;
     let mut best: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
     for (child, parent, weight) in &input.is_a {
         if !eligible(child) || !eligible(parent) {
@@ -214,14 +226,15 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
             }
         }
     }
-
-    // 2. Cycle breaking on the child→parent functional graph: walk each chain;
-    // when a walk returns to an in-progress node, drop the weakest edge in the
-    // cycle (ties: alphabetically first child).
-    let mut parent_of: BTreeMap<String, (String, usize)> = best
-        .into_iter()
+    best.into_iter()
         .map(|(c, (p, w))| (c.to_string(), (p.to_string(), w)))
-        .collect();
+        .collect()
+}
+
+/// Phase 2, cycle breaking on the child→parent functional graph: walk each chain;
+/// when a walk returns to an in-progress node, drop the weakest edge in the
+/// cycle (ties: alphabetically first child).
+fn break_cycles(mut parent_of: ParentOf, proj: &mut Projection) -> ParentOf {
     let children: Vec<String> = parent_of.keys().cloned().collect();
     let mut done: BTreeSet<String> = BTreeSet::new();
     for start in &children {
@@ -254,16 +267,24 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
         }
         done.extend(path);
     }
+    parent_of
+}
 
-    // 3. Assemble the forest: every node touched by a surviving edge.
+/// Phase 3, assembly: every node touched by a surviving edge, each root
+/// under its category's umbrella when it has one. Returns the umbrellas
+/// (segment → concept name) and the planned nodes by name.
+///
+/// An umbrella never takes a node's name: that node would become its own
+/// parent and drop out with everything under it.
+fn assemble<'a>(
+    input: &GraphInput,
+    parent_of: &'a ParentOf,
+) -> (BTreeMap<String, String>, BTreeMap<&'a str, PlannedConcept>) {
     let mut in_tree: BTreeSet<&str> = BTreeSet::new();
-    for (c, (p, _)) in &parent_of {
+    for (c, (p, _)) in parent_of {
         in_tree.insert(c);
         in_tree.insert(p);
     }
-    // Roots (no parent) group under a category umbrella when they have one.
-    // An umbrella never takes a node's name: that node would become its own
-    // parent and drop out with everything under it.
     let taken = |n: &str| input.nodes.contains_key(n) || in_tree.contains(n);
     let umbrella_name = |segment: &str| {
         let mut name = segment.to_string();
@@ -275,7 +296,7 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
     let mut umbrellas: BTreeMap<String, String> = BTreeMap::new();
     let mut planned: BTreeMap<&str, PlannedConcept> = BTreeMap::new();
     for &name in &in_tree {
-        let (docs, category) = node_info(name);
+        let (docs, category) = node_info(input, name);
         let parent = match parent_of.get(name) {
             Some((p, _)) => Some(p.clone()),
             None => category.map(|c| {
@@ -295,17 +316,24 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
             },
         );
     }
+    (umbrellas, planned)
+}
 
-    // 4. Emit umbrellas first, then the forest parents-before-children (DFS
-    // from roots, children in name order).
-    for u in umbrellas.values() {
-        proj.concepts.push(PlannedConcept {
-            name: u.clone(),
+/// Phase 4, output: umbrellas first, then the forest parents-before-children (DFS
+/// from roots, children in name order).
+fn emit(
+    umbrellas: BTreeMap<String, String>,
+    planned: BTreeMap<&str, PlannedConcept>,
+) -> Vec<PlannedConcept> {
+    let mut out: Vec<PlannedConcept> = umbrellas
+        .into_values()
+        .map(|name| PlannedConcept {
+            name,
             parent: None,
             docs: 0,
             umbrella: true,
-        });
-    }
+        })
+        .collect();
     let mut children_of: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut roots: Vec<&str> = Vec::new();
     for (name, pc) in &planned {
@@ -318,14 +346,14 @@ pub fn project_tree(input: &GraphInput, min_docs: usize) -> Projection {
     }
     let mut stack: Vec<&str> = roots.into_iter().rev().collect();
     while let Some(name) = stack.pop() {
-        proj.concepts.push(planned[name].clone());
+        out.push(planned[name].clone());
         if let Some(kids) = children_of.get(name) {
             for k in kids.iter().rev() {
                 stack.push(k);
             }
         }
     }
-    proj
+    out
 }
 
 /// What `apply` did (or would do, on a dry run).

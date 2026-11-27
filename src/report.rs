@@ -394,7 +394,7 @@ pub struct ScheduleView {
 impl ScheduleView {
     /// Compute the schedule. `Err` only when the dependencies contain a
     /// cycle, which a validated project never does.
-    pub fn build(project: &Project, critical_only: bool) -> Result<Self, String> {
+    pub fn build(project: &Project, critical_only: bool) -> Result<Self, crate::graph::GraphError> {
         let sched: Schedule = schedule(&project.tasks)?;
         let tasks = sched
             .tasks

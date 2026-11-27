@@ -8,6 +8,8 @@ use petgraph::graph::NodeIndex;
 use crate::model::id::TaskId;
 use crate::model::task::Task;
 
+use super::GraphError;
+
 /// Build a directed graph from the task list.
 /// Returns the graph and a mapping from TaskId to NodeIndex.
 pub fn build_task_graph(tasks: &[Task]) -> (DiGraph<TaskId, ()>, HashMap<TaskId, NodeIndex>) {
@@ -40,11 +42,11 @@ pub fn has_cycle(tasks: &[Task]) -> bool {
 }
 
 /// Return tasks in topological order (dependencies first).
-pub fn topological_order(tasks: &[Task]) -> std::result::Result<Vec<TaskId>, String> {
+pub fn topological_order(tasks: &[Task]) -> Result<Vec<TaskId>, GraphError> {
     let (graph, _) = build_task_graph(tasks);
     match petgraph::algo::toposort(&graph, None) {
         Ok(sorted) => Ok(sorted.into_iter().map(|n| graph[n]).collect()),
-        Err(_) => Err("task dependency graph contains a cycle".to_string()),
+        Err(_) => Err(GraphError::TaskCycle),
     }
 }
 
@@ -54,20 +56,18 @@ pub fn topological_order(tasks: &[Task]) -> std::result::Result<Vec<TaskId>, Str
 /// but a hand-edited or merged project file can. Duplicates are checked first
 /// because the rest of validation relies on first-match lookups that are
 /// ambiguous when IDs collide.
-pub fn validate_unique_ids(
-    project: &crate::model::project::Project,
-) -> std::result::Result<(), String> {
+pub fn validate_unique_ids(project: &crate::model::project::Project) -> Result<(), GraphError> {
     let mut seen_concepts = std::collections::HashSet::new();
     for concept in &project.concepts {
         if !seen_concepts.insert(concept.id) {
-            return Err(format!("duplicate concept ID {}", concept.id));
+            return Err(GraphError::DuplicateConcept(concept.id));
         }
     }
 
     let mut seen_tasks = std::collections::HashSet::new();
     for task in &project.tasks {
         if !seen_tasks.insert(task.id) {
-            return Err(format!("duplicate task ID {}", task.id));
+            return Err(GraphError::DuplicateTask(task.id));
         }
     }
 
@@ -77,31 +77,29 @@ pub fn validate_unique_ids(
 /// Validate the task DAG:
 /// - All depends_on references point to existing tasks
 /// - No cycles
-pub fn validate_dag(tasks: &[Task]) -> std::result::Result<(), String> {
+pub fn validate_dag(tasks: &[Task]) -> Result<(), GraphError> {
     let task_ids: std::collections::HashSet<TaskId> = tasks.iter().map(|t| t.id).collect();
 
     for task in tasks {
         for dep_id in &task.depends_on {
             if !task_ids.contains(dep_id) {
-                return Err(format!(
-                    "task {} depends on non-existent task {}",
-                    task.id, dep_id
-                ));
+                return Err(GraphError::MissingDependency {
+                    task: task.id,
+                    dependency: *dep_id,
+                });
             }
         }
     }
 
     if has_cycle(tasks) {
-        return Err("task dependency graph contains a cycle".to_string());
+        return Err(GraphError::TaskCycle);
     }
 
     Ok(())
 }
 
 /// Full project validation: unique IDs + tree + DAG + cross-references + timezone.
-pub fn validate_project(
-    project: &crate::model::project::Project,
-) -> std::result::Result<(), String> {
+pub fn validate_project(project: &crate::model::project::Project) -> Result<(), GraphError> {
     validate_structure(project)?;
     validate_timezone(project)
 }
@@ -109,9 +107,7 @@ pub fn validate_project(
 /// Everything [`validate_project`] checks except the project timezone: the
 /// check `config timezone` runs, so it can repair a file whose only problem
 /// is an unknown zone.
-pub fn validate_structure(
-    project: &crate::model::project::Project,
-) -> std::result::Result<(), String> {
+pub fn validate_structure(project: &crate::model::project::Project) -> Result<(), GraphError> {
     validate_unique_ids(project)?;
     crate::graph::tree::validate_tree(project)?;
     validate_dag(&project.tasks)?;
@@ -120,10 +116,10 @@ pub fn validate_structure(
     for task in &project.tasks {
         for concept_id in &task.concepts {
             if project.get_concept(*concept_id).is_none() {
-                return Err(format!(
-                    "task {} references non-existent concept {}",
-                    task.id, concept_id
-                ));
+                return Err(GraphError::MissingConcept {
+                    task: task.id,
+                    concept: *concept_id,
+                });
             }
         }
     }
@@ -133,15 +129,11 @@ pub fn validate_structure(
 /// The project timezone, if set, names a real IANA zone. Normal CLI usage
 /// validates on init/config, but a hand-edited file can store garbage that
 /// would otherwise only fail later when formatting a due date.
-pub fn validate_timezone(
-    project: &crate::model::project::Project,
-) -> std::result::Result<(), String> {
+pub fn validate_timezone(project: &crate::model::project::Project) -> Result<(), GraphError> {
     if let Some(tz) = &project.timezone
         && jiff::tz::TimeZone::get(tz).is_err()
     {
-        return Err(format!(
-            "invalid timezone '{tz}' (set a valid one with `mindtask config timezone <IANA>`)"
-        ));
+        return Err(GraphError::InvalidTimezone(tz.clone()));
     }
 
     Ok(())
@@ -211,7 +203,7 @@ mod tests {
             parent: None,
             refs: vec![],
         });
-        let err = validate_project(&p).unwrap_err();
+        let err = validate_project(&p).unwrap_err().to_string();
         assert!(err.contains("duplicate concept ID 1"), "got: {err}");
     }
 
@@ -230,7 +222,7 @@ mod tests {
             concepts: vec![],
             refs: vec![],
         });
-        let err = validate_project(&p).unwrap_err();
+        let err = validate_project(&p).unwrap_err().to_string();
         assert!(err.contains("duplicate task ID 1"), "got: {err}");
     }
 
@@ -247,7 +239,7 @@ mod tests {
     fn validate_detects_invalid_timezone() {
         let mut p = Project::new();
         p.timezone = Some("Bogus/Zone".into());
-        let err = validate_project(&p).unwrap_err();
+        let err = validate_project(&p).unwrap_err().to_string();
         assert!(err.contains("invalid timezone 'Bogus/Zone'"), "got: {err}");
     }
 

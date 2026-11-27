@@ -97,7 +97,7 @@ pub(super) const NOTHING_TO_SCHEDULE: &str = "No task has a duration above zero 
      Add estimates with `mindtask task edit <ID> --duration <DAYS>`.";
 
 pub fn run(project: &Project, critical_only: bool, format: OutputFormat) -> Result<()> {
-    let view = ScheduleView::build(project, critical_only).map_err(|e| anyhow::anyhow!(e))?;
+    let view = ScheduleView::build(project, critical_only)?;
     match format {
         OutputFormat::Json => print_json(&view),
         OutputFormat::Md => {

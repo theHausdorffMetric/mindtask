@@ -125,7 +125,7 @@ fn invalid_state_errors_and_names_all() {
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("'todo', 'in_progress', 'done', or 'all'"),
+        stderr.contains("[possible values: todo, in_progress, done, all]"),
         "unhelpful error:\n{stderr}"
     );
 }

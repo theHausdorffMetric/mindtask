@@ -5,7 +5,7 @@
 //! as shorthand for every state. Parsing lives here, CLI-side, so the
 //! model's `TaskState` vocabulary stays free of the `all` pseudo-state.
 
-use std::str::FromStr;
+use clap::ValueEnum;
 
 use mindtask::model::task::TaskState;
 use mindtask::report::Hidden;
@@ -21,23 +21,51 @@ fn index(state: TaskState) -> usize {
     }
 }
 
+/// A task state on the command line (`task state <ID> <STATE>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TaskStateArg {
+    /// Not yet started
+    Todo,
+    /// Being worked on
+    #[value(name = "in_progress")]
+    InProgress,
+    /// Finished
+    Done,
+}
+
+impl From<TaskStateArg> for TaskState {
+    fn from(s: TaskStateArg) -> Self {
+        match s {
+            TaskStateArg::Todo => Self::Todo,
+            TaskStateArg::InProgress => Self::InProgress,
+            TaskStateArg::Done => Self::Done,
+        }
+    }
+}
+
 /// One `--state` value: a concrete state, or the `all` shorthand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum StateArg {
-    State(TaskState),
+    /// Not yet started
+    Todo,
+    /// Being worked on
+    #[value(name = "in_progress")]
+    InProgress,
+    /// Finished
+    Done,
+    /// Every state
     All,
 }
 
-impl FromStr for StateArg {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if s == "all" {
-            return Ok(Self::All);
+impl StateArg {
+    /// The state this value names; `None` for `all`.
+    fn state(self) -> Option<TaskState> {
+        match self {
+            Self::Todo => Some(TaskState::Todo),
+            Self::InProgress => Some(TaskState::InProgress),
+            Self::Done => Some(TaskState::Done),
+            Self::All => None,
         }
-        TaskState::from_str(s).map(Self::State).map_err(|_| {
-            format!("invalid state '{s}': expected 'todo', 'in_progress', 'done', or 'all'")
-        })
     }
 }
 
@@ -51,9 +79,9 @@ impl StateFilter {
     pub fn new(args: &[StateArg]) -> Self {
         let mut keep = [false; 3];
         for arg in args {
-            match arg {
-                StateArg::All => keep = [true; 3],
-                StateArg::State(s) => keep[index(*s)] = true,
+            match arg.state() {
+                None => keep = [true; 3],
+                Some(s) => keep[index(s)] = true,
             }
         }
         Self { keep }
@@ -111,36 +139,35 @@ mod tests {
 
     #[test]
     fn state_arg_parses_states_and_all() {
-        assert_eq!(
-            "todo".parse::<StateArg>().unwrap(),
-            StateArg::State(TaskState::Todo)
-        );
-        assert_eq!(
-            "in_progress".parse::<StateArg>().unwrap(),
-            StateArg::State(TaskState::InProgress)
-        );
-        assert_eq!(
-            "done".parse::<StateArg>().unwrap(),
-            StateArg::State(TaskState::Done)
-        );
-        assert_eq!("all".parse::<StateArg>().unwrap(), StateArg::All);
+        let parse = |s| StateArg::from_str(s, false).unwrap();
+        assert_eq!(parse("todo").state(), Some(TaskState::Todo));
+        assert_eq!(parse("in_progress").state(), Some(TaskState::InProgress));
+        assert_eq!(parse("done").state(), Some(TaskState::Done));
+        assert_eq!(parse("all"), StateArg::All);
+        assert!(StateArg::from_str("bogus", false).is_err());
+        let names: Vec<_> = StateArg::value_variants()
+            .iter()
+            .map(|v| v.to_possible_value().unwrap().get_name().to_string())
+            .collect();
+        assert_eq!(names, ["todo", "in_progress", "done", "all"]);
     }
 
     #[test]
-    fn state_arg_rejects_unknown_and_names_all() {
-        let err = "bogus".parse::<StateArg>().unwrap_err();
-        assert!(
-            err.contains("'todo', 'in_progress', 'done', or 'all'"),
-            "{err}"
-        );
+    fn task_state_arg_maps_onto_the_model() {
+        for (arg, state) in [
+            (TaskStateArg::Todo, TaskState::Todo),
+            (TaskStateArg::InProgress, TaskState::InProgress),
+            (TaskStateArg::Done, TaskState::Done),
+        ] {
+            assert_eq!(TaskState::from(arg), state);
+            let name = arg.to_possible_value().unwrap().get_name().to_string();
+            assert_eq!(name, state.to_string());
+        }
     }
 
     #[test]
     fn filter_keeps_only_selected_states() {
-        let f = StateFilter::new(&[
-            StateArg::State(TaskState::Todo),
-            StateArg::State(TaskState::InProgress),
-        ]);
+        let f = StateFilter::new(&[StateArg::Todo, StateArg::InProgress]);
         assert!(f.keeps(TaskState::Todo));
         assert!(f.keeps(TaskState::InProgress));
         assert!(!f.keeps(TaskState::Done));
@@ -149,7 +176,7 @@ mod tests {
 
     #[test]
     fn all_overrides_everything() {
-        let f = StateFilter::new(&[StateArg::State(TaskState::Done), StateArg::All]);
+        let f = StateFilter::new(&[StateArg::Done, StateArg::All]);
         for s in ALL_STATES {
             assert!(f.keeps(s));
         }

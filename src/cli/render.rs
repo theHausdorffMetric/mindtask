@@ -4,8 +4,6 @@
 //! whole CLI agrees on the available width (config `wrap_width` → terminal → 80)
 //! and on Unicode-scalar-safe text handling.
 
-use std::str::FromStr;
-
 use mindtask::model::project::Project;
 
 /// Default wrap width when no config is set and the terminal size is unknown
@@ -121,29 +119,16 @@ pub fn wrap_block(text: &str, indent: usize, width: usize) -> String {
 /// Descriptions in real projects run to paragraphs, so a listing needs two
 /// densities: a one-line lede you can scan across a hundred rows, and the full
 /// text when you are actually reading one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum DescMode {
     /// The flag was absent — print no descriptions at all.
     #[default]
+    #[value(skip)]
     None,
-    /// A single line, truncated with `…` to the available width.
+    /// A single line, truncated with `…`
     Short,
-    /// The complete description, wrapped across as many lines as it needs.
+    /// The complete description, wrapped
     Full,
-}
-
-impl FromStr for DescMode {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "short" => Ok(Self::Short),
-            "full" => Ok(Self::Full),
-            _ => Err(format!(
-                "invalid description mode '{s}': expected 'short' or 'full'"
-            )),
-        }
-    }
 }
 
 /// Render `desc` as bracketed text fitted to `avail` columns, unindented.
@@ -510,9 +495,11 @@ mod tests {
 
     #[test]
     fn desc_mode_parses_known_values_and_rejects_others() {
-        assert_eq!("short".parse::<DescMode>(), Ok(DescMode::Short));
-        assert_eq!("full".parse::<DescMode>(), Ok(DescMode::Full));
-        assert!("nope".parse::<DescMode>().is_err());
+        use clap::ValueEnum;
+        assert_eq!(DescMode::from_str("short", false), Ok(DescMode::Short));
+        assert_eq!(DescMode::from_str("full", false), Ok(DescMode::Full));
+        assert!(DescMode::from_str("nope", false).is_err());
+        assert!(DescMode::from_str("none", false).is_err());
     }
 
     #[test]

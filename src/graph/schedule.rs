@@ -19,6 +19,7 @@
 
 use std::collections::HashMap;
 
+use crate::graph::GraphError;
 use crate::graph::dag::topological_order;
 use crate::model::id::TaskId;
 use crate::model::task::Task;
@@ -94,7 +95,7 @@ impl Schedule {
 
 /// Compute the CPM schedule. Returns `Err` if the dependencies contain a cycle
 /// (a valid project never does — `validate_dag` rejects cycles on load).
-pub fn schedule(tasks: &[Task]) -> Result<Schedule, String> {
+pub fn schedule(tasks: &[Task]) -> Result<Schedule, GraphError> {
     // Dependencies-first order; also our cycle guard.
     let order = topological_order(tasks)?;
 

@@ -26,13 +26,12 @@ use clap::{Parser, Subcommand};
 use mindtask::model::id::{ConceptId, TaskId};
 use mindtask::model::project::Project;
 use mindtask::model::reference::RefOwner;
-use mindtask::model::task::TaskState;
 use mindtask::store::json::Snapshot;
 use mindtask::store::lock::WriteLock;
 
 use format::OutputFormat;
 use render::DescMode;
-use state_filter::{StateArg, StateFilter};
+use state_filter::{StateArg, StateFilter, TaskStateArg};
 
 const PROJECT_FILE: &str = ".mindtask.json";
 
@@ -407,8 +406,9 @@ enum TaskCommand {
     State {
         /// Task ID (e.g. 1)
         id: TaskId,
-        /// New state: todo, in_progress, or done
-        state: TaskState,
+        /// New state
+        #[arg(value_enum)]
+        state: TaskStateArg,
     },
     /// Set or clear the due date of a task
     Due {
@@ -820,7 +820,7 @@ fn execute(
                 format,
             ),
             TaskCommand::Show { id } => task::show(proj, id),
-            TaskCommand::State { id, state } => task::set_state(proj, id, state),
+            TaskCommand::State { id, state } => task::set_state(proj, id, state.into()),
             TaskCommand::Due { id, date, clear } => task::set_due(proj, id, date, clear),
         },
         Command::Depend(cmd) => match cmd {

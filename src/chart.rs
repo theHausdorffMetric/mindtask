@@ -108,8 +108,8 @@ pub enum ChartError {
          (set one with `mindtask task edit <ID> --due <DATE>`)"
     )]
     NoDueDates,
-    #[error("{0}")]
-    Cycle(String),
+    #[error(transparent)]
+    Graph(#[from] crate::graph::GraphError),
 }
 
 impl Chart {
@@ -145,7 +145,7 @@ fn kind(task: &Task) -> RowKind {
 }
 
 fn by_schedule(project: &Project) -> Result<Chart, ChartError> {
-    let sched = schedule(&project.tasks).map_err(ChartError::Cycle)?;
+    let sched = schedule(&project.tasks)?;
     let charted: HashSet<TaskId> = project
         .tasks
         .iter()

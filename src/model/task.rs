@@ -1,6 +1,5 @@
 //! The task type and related helpers.
 
-use anyhow::{Context, Result};
 use jiff::Zoned;
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +127,32 @@ pub fn stale_due_offset(text: &str) -> Option<Zoned> {
     }
     lenient_due_parser().parse_zoned(text).ok()
 }
+/// Why a due date could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum DueError {
+    /// The text looks like a due date of one form but is not valid in it.
+    #[error("invalid due date '{input}'")]
+    Invalid {
+        input: String,
+        #[source]
+        source: jiff::Error,
+    },
+    /// The zone to read a local date in does not exist.
+    #[error("invalid timezone '{zone}'")]
+    Timezone {
+        zone: String,
+        #[source]
+        source: jiff::Error,
+    },
+    /// The text is none of the accepted forms.
+    #[error(
+        "invalid due date '{0}': expected format like 2025-03-15, \
+         2025-03-15T14:00, 2025-03-15T14:00+01:00, 2025-03-15T13:00Z, or \
+         2025-03-15T14:00[America/New_York]"
+    )]
+    Unrecognised(String),
+}
+
 /// Parse a due date string, falling back to the given default timezone
 /// if the input doesn't include one.
 ///
@@ -141,40 +166,38 @@ pub fn stale_due_offset(text: &str) -> Option<Zoned> {
 ///   same moment.
 /// - A local datetime: `2025-03-15T14:00` (in `default_tz`)
 /// - A date: `2025-03-15` (midnight in `default_tz`)
-pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned> {
+pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned, DueError> {
     let input = input.trim();
-    let invalid = || format!("invalid due date '{input}'");
+    let invalid = |source| DueError::Invalid {
+        input: input.to_string(),
+        source,
+    };
 
     // A zone annotation: the zone must exist and agree with any offset.
     if input.contains('[') {
-        return input.parse::<Zoned>().with_context(invalid);
+        return input.parse::<Zoned>().map_err(invalid);
     }
 
-    let tz = jiff::tz::TimeZone::get(default_tz)
-        .with_context(|| format!("invalid timezone '{default_tz}'"))?;
+    let tz = jiff::tz::TimeZone::get(default_tz).map_err(|source| DueError::Timezone {
+        zone: default_tz.to_string(),
+        source,
+    })?;
 
     // An offset or `Z` names an instant; show it in the project's zone.
     if has_offset(input) {
         return input
             .parse::<jiff::Timestamp>()
             .map(|ts| ts.to_zoned(tz))
-            .with_context(invalid);
+            .map_err(invalid);
     }
 
     if let Ok(dt) = input.parse::<jiff::civil::DateTime>() {
-        return dt
-            .to_zoned(tz)
-            .context("failed to convert datetime to zoned");
+        return dt.to_zoned(tz).map_err(invalid);
     }
     if let Ok(date) = input.parse::<jiff::civil::Date>() {
-        return date.to_zoned(tz).context("failed to convert date to zoned");
+        return date.to_zoned(tz).map_err(invalid);
     }
-
-    anyhow::bail!(
-        "invalid due date '{input}': expected format like 2025-03-15, \
-         2025-03-15T14:00, 2025-03-15T14:00+01:00, 2025-03-15T13:00Z, or \
-         2025-03-15T14:00[America/New_York]"
-    )
+    Err(DueError::Unrecognised(input.to_string()))
 }
 
 /// Whether the time part of `input` carries a UTC offset or `Z`. Without this

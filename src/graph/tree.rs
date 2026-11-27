@@ -3,6 +3,8 @@
 use crate::model::id::ConceptId;
 use crate::model::project::Project;
 
+use super::GraphError;
+
 /// Check if `ancestor_id` is an ancestor of `descendant_id` in the concept tree.
 /// Walks up the parent chain from `descendant_id`.
 ///
@@ -34,15 +36,15 @@ pub fn is_ancestor(project: &Project, ancestor_id: ConceptId, descendant_id: Con
 /// Validate that the concept tree is well-formed:
 /// - All parent references point to existing concepts
 /// - No orphan chains (all paths reach a root)
-pub fn validate_tree(project: &Project) -> std::result::Result<(), String> {
+pub fn validate_tree(project: &Project) -> Result<(), GraphError> {
     for concept in &project.concepts {
         if let Some(parent_id) = concept.parent
             && project.get_concept(parent_id).is_none()
         {
-            return Err(format!(
-                "concept {} references non-existent parent {}",
-                concept.id, parent_id
-            ));
+            return Err(GraphError::MissingParent {
+                concept: concept.id,
+                parent: parent_id,
+            });
         }
 
         // Walk up to root to detect cycles / orphan chains
@@ -50,10 +52,7 @@ pub fn validate_tree(project: &Project) -> std::result::Result<(), String> {
         let mut current = concept.id;
         loop {
             if !visited.insert(current) {
-                return Err(format!(
-                    "cycle detected in concept tree involving {}",
-                    current
-                ));
+                return Err(GraphError::ConceptCycle(current));
             }
             match project.get_concept(current).and_then(|c| c.parent) {
                 Some(parent_id) => current = parent_id,
