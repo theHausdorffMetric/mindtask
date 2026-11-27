@@ -475,12 +475,16 @@ enum RefCommand {
         broken: bool,
     },
     /// Rewrite every ref whose path is OLD to NEW, keeping fragments — for
-    /// when a cited page was renamed
+    /// when a cited page was renamed (or, with --prefix, a directory moved)
     Mv {
         /// Path part to replace (e.g. knowledge/old.md)
         old: String,
         /// Replacement (e.g. knowledge/new.md)
         new: String,
+        /// Also rewrite every ref under OLD as a directory: `--prefix wiki
+        /// docs` turns wiki/a.md into docs/a.md (whole path segments only)
+        #[arg(long)]
+        prefix: bool,
         /// Show what would change without saving
         #[arg(long)]
         dry_run: bool,
@@ -848,7 +852,12 @@ fn execute(
                 reference::ls(proj, mindtask::refs::base_dir(path), broken);
                 Ok(())
             }
-            RefCommand::Mv { old, new, dry_run } => reference::mv(proj, &old, &new, dry_run),
+            RefCommand::Mv {
+                old,
+                new,
+                prefix,
+                dry_run,
+            } => reference::mv(proj, &old, &new, prefix, dry_run),
         },
         Command::Import {
             under,

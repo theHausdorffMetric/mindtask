@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use mindtask::graph::check::{Kind, Problem, check_project};
 use mindtask::model::project::Project;
 use mindtask::model::task::stale_due_offset;
-use mindtask::refs;
+use mindtask::refs::{self, BrokenRef, RefStatus};
 use mindtask::store::json;
 
 use super::{CheckFailed, PROJECT_FILE};
@@ -95,28 +95,49 @@ pub fn validate(project: &Project, path: &Path, no_refs: bool) -> Result<()> {
         }
         problems.push(format!("{} stale due-date offset(s)", stale.len()));
     }
-    if !broken.is_empty() {
-        say!("{} broken ref(s):", broken.len());
-        let owner_width = broken
-            .iter()
-            .map(|b| b.owner.to_string().len())
-            .max()
-            .unwrap_or(0);
-        let uri_width = broken.iter().map(|b| b.uri.len()).max().unwrap_or(0);
-        for b in &broken {
-            say!(
-                "  {:<owner_width$}  {:<uri_width$}  -> {}",
-                b.owner.to_string(),
-                b.uri,
-                b.resolved.display()
-            );
-        }
-        problems.push(format!("{} broken ref(s)", broken.len()));
+    let (missing, unreadable): (Vec<&BrokenRef>, Vec<&BrokenRef>) =
+        broken.iter().partition(|b| b.status == RefStatus::Missing);
+    if !missing.is_empty() {
+        say!("{} broken ref(s):", missing.len());
+        print_refs(&missing, false);
+        problems.push(format!("{} broken ref(s)", missing.len()));
+    }
+    if !unreadable.is_empty() {
+        say!(
+            "{} ref(s) could not be checked (skip the ref check with --no-refs):",
+            unreadable.len()
+        );
+        print_refs(&unreadable, true);
+        problems.push(format!("{} unchecked ref(s)", unreadable.len()));
     }
     anyhow::bail!(CheckFailed(format!(
         "Validation failed: {}{unchecked}",
         problems.join(", ")
     )));
+}
+
+/// One line per ref: owner, ref, where it was looked for (and why it could
+/// not be checked).
+fn print_refs(refs: &[&BrokenRef], with_status: bool) {
+    let owner_width = refs
+        .iter()
+        .map(|b| b.owner.to_string().len())
+        .max()
+        .unwrap_or(0);
+    let uri_width = refs.iter().map(|b| b.uri.len()).max().unwrap_or(0);
+    for b in refs {
+        let why = if with_status {
+            format!(" ({})", b.status)
+        } else {
+            String::new()
+        };
+        say!(
+            "  {:<owner_width$}  {:<uri_width$}  -> {}{why}",
+            b.owner.to_string(),
+            b.uri,
+            b.resolved.display()
+        );
+    }
 }
 
 /// `(task ID, stored text, as read)` for every due date in the file whose

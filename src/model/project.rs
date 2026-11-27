@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::concept::Concept;
 use super::id::{ConceptId, TaskId};
-use super::reference::{RefOwner, path_part};
+use super::reference::{RefOwner, rewrite_path};
 use super::task::{Task, TaskState};
 use super::validate::{blank_as_none, validate_duration, validate_name, validate_ref};
 use jiff::Zoned;
@@ -720,10 +720,26 @@ impl Project {
     /// would duplicate a ref its owner already holds, the duplicate is
     /// dropped. Returns how many refs were rewritten.
     pub fn rename_ref(&mut self, old: &str, new: &str) -> Result<usize> {
+        self.rename_refs(old, new, false)
+    }
+
+    /// [`rename_ref`](Self::rename_ref), or with `prefix` every ref whose
+    /// path part is `old` or lies under it — the remedy for a cited
+    /// directory being moved (see [`rewrite_path`] for the matching). Every
+    /// rewritten ref must pass [`validate_ref`]; all are checked before
+    /// anything changes.
+    pub fn rename_refs(&mut self, old: &str, new: &str, prefix: bool) -> Result<usize> {
         let new = validate_ref(new)?;
         let old = old.trim();
         if old == new {
             return Ok(0);
+        }
+        let rewrite = |r: &str| rewrite_path(r, old, &new, prefix);
+        // Check every result first, so a refused one changes nothing.
+        for (_, r) in self.refs() {
+            if let Some(out) = rewrite(r) {
+                validate_ref(&out)?;
+            }
         }
         let mut changed = 0;
         let lists = self
@@ -734,15 +750,12 @@ impl Project {
         for refs in lists {
             let rewritten: Vec<String> = refs
                 .iter()
-                .map(|r| {
-                    if path_part(r) != old {
-                        return r.clone();
+                .map(|r| match rewrite(r) {
+                    Some(out) => {
+                        changed += 1;
+                        out
                     }
-                    changed += 1;
-                    match r.split_once('#') {
-                        Some((_, fragment)) => format!("{new}#{fragment}"),
-                        None => new.clone(),
-                    }
+                    None => r.clone(),
                 })
                 .collect();
             let mut seen = HashSet::new();

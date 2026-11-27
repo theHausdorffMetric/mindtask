@@ -95,6 +95,45 @@ pub fn path_part(uri: &str) -> &str {
     uri.split_once('#').map_or(uri, |(path, _)| path)
 }
 
+/// `uri` with its path part replaced by `new` when it is exactly `old`, or
+/// — with `prefix` — when it is `old` or lies under it (`old/…`), keeping
+/// the rest of the path and the fragment. Whole segments only: prefix `wiki`
+/// covers `wiki/a.md` but not `wikis/a.md`; a trailing `/` on either side is
+/// ignored. `None` when the ref does not match.
+pub fn rewrite_path(uri: &str, old: &str, new: &str, prefix: bool) -> Option<String> {
+    let (path, fragment) = match uri.split_once('#') {
+        Some((p, f)) => (p, Some(f)),
+        None => (uri, None),
+    };
+    let rest = if path == old {
+        ""
+    } else if prefix {
+        let old = old.trim_end_matches('/');
+        if old.is_empty() {
+            return None;
+        }
+        match path.strip_prefix(old) {
+            Some("") => "",
+            Some(rest) if rest.starts_with('/') => rest,
+            _ => return None,
+        }
+    } else {
+        return None;
+    };
+    // A directory keeps its own trailing slash, if it had one (in `rest`).
+    let base = if prefix {
+        new.trim_end_matches('/')
+    } else {
+        new
+    };
+    let mut out = format!("{base}{rest}");
+    if let Some(f) = fragment {
+        out.push('#');
+        out.push_str(f);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +214,35 @@ mod tests {
         assert_eq!(path_part("a.md"), "a.md");
         assert_eq!(path_part("https://h/p#f"), "https://h/p");
         assert_eq!(path_part("#x"), "");
+    }
+}
+
+#[cfg(test)]
+mod rewrite_tests {
+    use super::rewrite_path;
+
+    #[test]
+    fn an_exact_rewrite_keeps_the_fragment() {
+        assert_eq!(
+            rewrite_path("a.md#s", "a.md", "b.md", false).as_deref(),
+            Some("b.md#s")
+        );
+        assert_eq!(rewrite_path("a.md/x", "a.md", "b.md", false), None);
+    }
+
+    #[test]
+    fn a_prefix_rewrite_matches_whole_segments() {
+        let p = |uri| rewrite_path(uri, "wiki", "docs/kb", true);
+        assert_eq!(p("wiki/a.md").as_deref(), Some("docs/kb/a.md"));
+        assert_eq!(p("wiki/sub/b.md#h").as_deref(), Some("docs/kb/sub/b.md#h"));
+        assert_eq!(p("wiki").as_deref(), Some("docs/kb"));
+        assert_eq!(p("wikis/a.md"), None);
+        assert_eq!(p("x/wiki/a.md"), None);
+        // A trailing slash on either side changes nothing.
+        assert_eq!(
+            rewrite_path("wiki/a.md", "wiki/", "docs/", true).as_deref(),
+            Some("docs/a.md")
+        );
+        assert_eq!(rewrite_path("a.md", "", "x", true), None);
     }
 }

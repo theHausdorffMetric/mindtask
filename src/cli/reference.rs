@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use mindtask::model::project::Project;
-use mindtask::model::reference::{RefOwner, path_part};
+use mindtask::model::reference::{RefOwner, rewrite_path};
 use mindtask::refs::{RefStatus, status};
 
 use super::render::{render_table, resolve_wrap_width};
@@ -48,7 +48,7 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
         .refs()
         .filter_map(|(owner, uri)| {
             let st = status(base, uri);
-            if broken_only && st != RefStatus::Missing {
+            if broken_only && matches!(st, RefStatus::Ok | RefStatus::External) {
                 return None;
             }
             let (kind, id, name) = match owner {
@@ -95,15 +95,17 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
     );
 }
 
-/// Rewrite every ref whose path part is `old` to `new`, keeping fragments —
-/// the remedy for a cited page being renamed. Lists what changes; with
-/// `dry_run` the rename is rehearsed on a copy and the project is untouched.
-pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<()> {
-    let old = old.trim();
-    let affected: Vec<(RefOwner, String)> = project
+/// Rewrite every ref whose path part is `old` to `new` (with `prefix`, also
+/// every ref under `old` as a directory), keeping fragments — the remedy for
+/// a cited page or directory being moved. Lists what changes; with `dry_run`
+/// the rename is rehearsed on a copy and the project is untouched.
+pub fn mv(project: &mut Project, old: &str, new: &str, prefix: bool, dry_run: bool) -> Result<()> {
+    let (old, new) = (old.trim(), new.trim());
+    let affected: Vec<(RefOwner, String, String)> = project
         .refs()
-        .filter(|(_, r)| path_part(r) == old)
-        .map(|(owner, r)| (owner, r.to_string()))
+        .filter_map(|(owner, r)| {
+            rewrite_path(r, old, new, prefix).map(|after| (owner, r.to_string(), after))
+        })
         .collect();
 
     // A dry run renames on a copy: the caller saves whenever the project
@@ -116,25 +118,22 @@ pub fn mv(project: &mut Project, old: &str, new: &str, dry_run: bool) -> Result<
         project
     };
     let n = target
-        .rename_ref(old, new)
+        .rename_refs(old, new, prefix)
         .context("failed to rename ref")?;
     if n == 0 {
-        say!("No refs with path '{old}'.");
+        let under = if prefix { " or under it" } else { "" };
+        say!("No refs with path '{old}'{under}.");
         return Ok(());
     }
 
     let verb = if dry_run { "Would rewrite" } else { "Rewrote" };
-    say!("{verb} {n} ref(s): '{old}' -> '{}'", new.trim());
+    say!("{verb} {n} ref(s): '{old}' -> '{new}'");
     let width = affected
         .iter()
-        .map(|(o, _)| o.to_string().len())
+        .map(|(o, _, _)| o.to_string().len())
         .max()
         .unwrap_or(0);
-    for (owner, before) in &affected {
-        let after = match before.split_once('#') {
-            Some((_, fragment)) => format!("{}#{fragment}", new.trim()),
-            None => new.trim().to_string(),
-        };
+    for (owner, before, after) in &affected {
         say!("  {:<width$}  {before} -> {after}", owner.to_string());
     }
     Ok(())
