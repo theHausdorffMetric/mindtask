@@ -14,7 +14,7 @@ use super::markdown;
 use super::reference::print_refs;
 use super::render::{
     DESC_INDENT, DescMode, TableGroup, desc_block, render_table_grouped, render_table_with_blocks,
-    resolve_wrap_width, wrap_block,
+    resolve_wrap_width, table_budget, wrap_block,
 };
 use super::state_filter::hidden_footer;
 
@@ -284,7 +284,7 @@ fn list_text(project: &Project, listing: &TaskListing, desc: DescMode, blocked: 
             None => {
                 let rows: Vec<Vec<String>> = listing.tasks.iter().map(row_of).collect();
                 let blocks: Vec<Option<String>> = listing.tasks.iter().map(block_of).collect();
-                render_table_with_blocks(&headers, &rows, &blocks, Some(1), width)
+                render_table_with_blocks(&headers, &rows, &blocks, Some(1), table_budget())
             }
             Some(groups) => {
                 let mut rest = listing.tasks.as_slice();
@@ -300,7 +300,7 @@ fn list_text(project: &Project, listing: &TaskListing, desc: DescMode, blocked: 
                         }
                     })
                     .collect();
-                render_table_grouped(&headers, &groups, Some(1), width)
+                render_table_grouped(&headers, &groups, Some(1), table_budget())
             }
         };
         say!("{table}");

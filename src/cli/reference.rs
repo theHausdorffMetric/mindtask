@@ -9,7 +9,7 @@ use mindtask::model::project::Project;
 use mindtask::model::reference::{RefOwner, rewrite_path};
 use mindtask::refs::{RefStatus, status};
 
-use super::render::{render_table, resolve_wrap_width};
+use super::render::{render_table, table_budget};
 
 /// The label column width shared by `task show` / `concept show`.
 const LABEL_WIDTH: usize = 13;
@@ -90,7 +90,7 @@ pub fn ls(project: &Project, base: &Path, broken_only: bool) {
             &["KIND", "ID", "NAME", "REF", "STATUS"],
             &rows,
             Some(2),
-            resolve_wrap_width(project),
+            table_budget(),
         )
     );
 }

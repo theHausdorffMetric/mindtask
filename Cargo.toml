@@ -22,8 +22,11 @@ jiff = { version = "0.2", features = ["serde"] }
 anyhow = "1"
 termtree = "1.0.0"
 terminal_size = "0.4"
+unicode-width = "0.2"
 tempfile = "3"
 
 [dev-dependencies]
 # Parses the Markdown output in tests/markdown_parse.rs.
 pulldown-cmark = { version = "0.13", default-features = false }
+# Measures display columns in tests/pipe_tables.rs.
+unicode-width = "0.2"

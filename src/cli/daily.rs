@@ -9,7 +9,7 @@ use mindtask::progress::{NextRow, NextView, Rollup, StatusView};
 
 use super::format::{OutputFormat, print_json};
 use super::markdown::{Md, note, table, texts};
-use super::render::{render_table, resolve_wrap_width};
+use super::render::{render_table, table_budget};
 use super::schedule::fmt_days;
 use super::task::{format_due_short, join_ids};
 
@@ -54,7 +54,7 @@ pub fn next(
             Ok(())
         }
         OutputFormat::Text => {
-            next_text(project, &view);
+            next_text(&view);
             Ok(())
         }
     }
@@ -105,15 +105,12 @@ fn next_footer(view: &NextView) -> Vec<String> {
     lines
 }
 
-fn next_text(project: &Project, view: &NextView) {
+fn next_text(view: &NextView) {
     if view.tasks.is_empty() {
         say!("No task is ready to start.");
     } else {
         let (headers, rows) = next_table(view);
-        say!(
-            "{}",
-            render_table(&headers, &rows, Some(1), resolve_wrap_width(project))
-        );
+        say!("{}", render_table(&headers, &rows, Some(1), table_budget()));
     }
     for line in next_footer(view) {
         say!("{line}");
@@ -260,12 +257,7 @@ fn status_text(project: &Project, view: &StatusView) {
         say!("");
         say!(
             "{}",
-            render_table(
-                &STATUS_HEADERS,
-                &status_rows(view),
-                Some(0),
-                resolve_wrap_width(project)
-            )
+            render_table(&STATUS_HEADERS, &status_rows(view), Some(0), table_budget())
         );
     }
 }

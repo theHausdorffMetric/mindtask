@@ -269,14 +269,23 @@ fn descriptions_sit_beneath_their_grouped_row() {
 }
 
 #[test]
-fn group_titles_are_truncated_to_the_wrap_width() {
+fn group_titles_are_truncated_to_the_width_flag() {
     let dir = project_dir(NARROW);
-    let out = stdout(dir.path(), &["report"]);
+    let out = stdout(dir.path(), &["--width", "24", "report"]);
     let section = task_section(&out);
     let titles = group_titles(section);
     assert_eq!(titles.len(), 1, "in:\n{section}");
     assert_eq!(titles[0].chars().count(), 24, "got: {}", titles[0]);
     assert!(titles[0].ends_with('…'), "got: {}", titles[0]);
+}
+
+#[test]
+fn the_stored_wrap_width_never_cuts_a_title_in_a_pipe() {
+    // NARROW stores wrap_width 24; stdout here is a pipe.
+    let dir = project_dir(NARROW);
+    let out = stdout(dir.path(), &["report"]);
+    let titles = group_titles(task_section(&out));
+    assert!(!titles[0].contains('…'), "got: {}", titles[0]);
 }
 
 #[test]

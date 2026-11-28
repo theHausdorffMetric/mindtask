@@ -1,7 +1,7 @@
 use mindtask::model::project::Project;
 
 use super::render::{
-    DESC_INDENT, avail_width, render_table_with_blocks, resolve_wrap_width, truncate,
+    DESC_INDENT, avail_width, render_table_with_blocks, resolve_wrap_width, table_budget, truncate,
 };
 use super::task::{join_ids, task_cells};
 
@@ -171,7 +171,13 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
             .collect();
         say!(
             "{}",
-            render_table_with_blocks(&["ID", "NAME", "PARENT"], &rows, &blocks, Some(1), width)
+            render_table_with_blocks(
+                &["ID", "NAME", "PARENT"],
+                &rows,
+                &blocks,
+                Some(1),
+                table_budget()
+            )
         );
     }
 
@@ -206,7 +212,7 @@ pub fn search(project: &Project, query: &str, search_description: bool) {
                 &rows,
                 &blocks,
                 Some(1),
-                width,
+                table_budget(),
             )
         );
     }

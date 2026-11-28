@@ -13,6 +13,7 @@ use super::format::{OutputFormat, print_json};
 use super::reference::print_refs;
 use super::render::{
     DescMode, avail_width, desc_text, render_table, render_table_with_blocks, resolve_wrap_width,
+    table_budget,
 };
 use super::state_filter::{StateFilter, hidden_footer};
 use super::task::{check_refs, task_cells, task_desc_block};
@@ -195,12 +196,7 @@ pub fn list(project: &Project) {
         .collect();
     say!(
         "{}",
-        render_table(
-            &["ID", "NAME", "PARENT"],
-            &rows,
-            Some(1),
-            resolve_wrap_width(project)
-        )
+        render_table(&["ID", "NAME", "PARENT"], &rows, Some(1), table_budget())
     );
 }
 
@@ -474,7 +470,7 @@ pub fn report(
                 &rows,
                 &blocks,
                 Some(1),
-                width,
+                table_budget(),
             )
         );
     }

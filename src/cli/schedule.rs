@@ -9,7 +9,7 @@ use mindtask::report::ScheduleView;
 
 use super::format::{OutputFormat, print_json};
 use super::markdown;
-use super::render::{render_table, resolve_wrap_width};
+use super::render::{render_table, table_budget};
 
 /// Format a day value, trimming trailing zeros (`2`, `1.5`, `0`).
 pub(super) fn fmt_days(d: f64) -> String {
@@ -124,12 +124,7 @@ fn run_text(project: &Project, view: &ScheduleView) {
     let rows: Vec<Vec<String>> = view.tasks.iter().map(schedule_cells).collect();
     say!(
         "{}",
-        render_table(
-            &SCHEDULE_HEADERS,
-            &rows,
-            Some(1),
-            resolve_wrap_width(project)
-        )
+        render_table(&SCHEDULE_HEADERS, &rows, Some(1), table_budget())
     );
 
     say!("\nProject duration: {} days", fmt_days(view.duration));

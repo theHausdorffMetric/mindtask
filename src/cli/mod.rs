@@ -60,6 +60,18 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "WHEN")]
     now: Option<String>,
 
+    /// Columns to fit text output to: tables shorten their name column to
+    /// it and descriptions wrap to it. Default: the terminal's width; off a
+    /// terminal, tables are never shortened and descriptions wrap to the
+    /// configured wrap width (else 80)
+    #[arg(
+        id = "output_width",
+        long = "width",
+        global = true,
+        value_name = "COLS"
+    )]
+    width: Option<usize>,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -751,7 +763,13 @@ pub fn run() -> Result<()> {
 /// already has, `config wrap-width --clear` when none is set) leaves the file
 /// untouched, and a dry run must rehearse on a copy.
 fn dispatch() -> Result<()> {
-    let Cli { file, now, command } = Cli::parse();
+    let Cli {
+        file,
+        now,
+        width,
+        command,
+    } = Cli::parse();
+    render::set_width(width);
     let file = file.as_deref();
 
     match command {

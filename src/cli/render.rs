@@ -1,8 +1,21 @@
-//! Shared terminal-output helpers: width resolution and char-safe text wrapping.
+//! Shared terminal-output helpers: width resolution and text wrapping.
 //!
-//! These back both the concept-description rendering and the task tables, so the
-//! whole CLI agrees on the available width (config `wrap_width` → terminal → 80)
-//! and on Unicode-scalar-safe text handling.
+//! Two widths, kept apart:
+//!
+//! - **Text width** — what descriptions wrap to: `--width`, else the
+//!   project's `wrap_width`, else the terminal's width, else 80.
+//! - **Table budget** — what a table is fitted to by shortening its name
+//!   column: `--width`, else the terminal's width. Output that is not a
+//!   terminal (a pipe, a file) has no budget, so no name is ever cut there;
+//!   the stored `wrap_width` never cuts one either.
+//!
+//! Every column count is a display width (`unicode-width`): a CJK character
+//! takes two columns, a combining mark none.
+
+use std::io::IsTerminal;
+use std::sync::OnceLock;
+
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use mindtask::model::project::Project;
 
@@ -14,36 +27,88 @@ pub const DEFAULT_WRAP_WIDTH: usize = 80;
 /// width never collapses output to nothing.
 pub const MIN_WRAP_WIDTH: usize = 8;
 
-/// Resolve the column width for rendering. The project's configured `wrap_width`
-/// takes precedence (clamped to [`MIN_WRAP_WIDTH`]); otherwise the detected
-/// terminal width is used, falling back to [`DEFAULT_WRAP_WIDTH`] when neither
-/// is available (e.g. piped output).
+/// The global `--width`, set once before any command renders.
+static WIDTH: OnceLock<usize> = OnceLock::new();
+
+/// Record `--width` for this run. Later calls are ignored.
+pub fn set_width(width: Option<usize>) {
+    if let Some(w) = width {
+        let _ = WIDTH.set(w.max(MIN_WRAP_WIDTH));
+    }
+}
+
+/// The width of the terminal stdout writes to; `None` when stdout is not a
+/// terminal, whatever stderr or stdin are.
+fn stdout_terminal_width() -> Option<usize> {
+    let stdout = std::io::stdout();
+    if !stdout.is_terminal() {
+        return None;
+    }
+    terminal_size::terminal_size_of(stdout).map(|(terminal_size::Width(w), _)| w as usize)
+}
+
+/// The text width descriptions wrap to: `--width`, the project's
+/// `wrap_width` (clamped to [`MIN_WRAP_WIDTH`]), the terminal, or
+/// [`DEFAULT_WRAP_WIDTH`].
 pub fn resolve_wrap_width(project: &Project) -> usize {
+    if let Some(&w) = WIDTH.get() {
+        return w;
+    }
     if let Some(w) = project.wrap_width {
         return (w as usize).max(MIN_WRAP_WIDTH);
     }
-    terminal_size::terminal_size().map_or(DEFAULT_WRAP_WIDTH, |(terminal_size::Width(w), _)| {
-        w as usize
-    })
+    stdout_terminal_width().unwrap_or(DEFAULT_WRAP_WIDTH)
+}
+
+/// The budget tables are fitted to: `--width`, or the terminal's width;
+/// unlimited (`usize::MAX`) when stdout is not a terminal.
+pub fn table_budget() -> usize {
+    WIDTH
+        .get()
+        .copied()
+        .or_else(stdout_terminal_width)
+        .unwrap_or(usize::MAX)
+}
+
+/// Display width of one character (control characters count as zero).
+fn char_width(c: char) -> usize {
+    c.width().unwrap_or(0)
+}
+
+/// Display width of `s` in terminal columns.
+pub fn col_width(s: &str) -> usize {
+    s.width()
+}
+
+/// Split one line into pieces of at most `width` columns (a character wider
+/// than `width` gets a piece of its own).
+fn split_columns(line: &str, width: usize) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut piece = String::new();
+    let mut used = 0;
+    for c in line.chars() {
+        let w = char_width(c);
+        if used + w > width && !piece.is_empty() {
+            pieces.push(std::mem::take(&mut piece));
+            used = 0;
+        }
+        piece.push(c);
+        used += w;
+    }
+    pieces.push(piece);
+    pieces
 }
 
 /// Hard-wrap `text` to `width` columns, breaking at the column limit even
-/// mid-word. Existing newlines are preserved as forced breaks. Operates on
-/// Unicode scalar values, not bytes, so multibyte text stays valid.
+/// mid-word. Existing newlines are preserved as forced breaks. Splits only
+/// between characters, so multibyte text stays valid.
+#[cfg(test)]
 pub fn hard_wrap(text: &str, width: usize) -> String {
     let width = width.max(1);
-    let mut lines: Vec<String> = Vec::new();
-    for src in text.split('\n') {
-        let chars: Vec<char> = src.chars().collect();
-        if chars.is_empty() {
-            lines.push(String::new());
-        } else {
-            for chunk in chars.chunks(width) {
-                lines.push(chunk.iter().collect());
-            }
-        }
-    }
-    lines.join("\n")
+    text.split('\n')
+        .flat_map(|src| split_columns(src, width))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Wrap `text` to `width` columns, breaking at whitespace so words stay whole.
@@ -60,8 +125,8 @@ pub fn wrap_words(text: &str, width: usize) -> String {
         // Pre-split over-long tokens so every token below is known to fit.
         let mut tokens: Vec<String> = Vec::new();
         for word in src.split_whitespace() {
-            if word.chars().count() > width {
-                tokens.extend(hard_wrap(word, width).split('\n').map(str::to_string));
+            if col_width(word) > width {
+                tokens.extend(split_columns(word, width));
             } else {
                 tokens.push(word.to_string());
             }
@@ -74,7 +139,7 @@ pub fn wrap_words(text: &str, width: usize) -> String {
         let mut line = String::new();
         let mut line_len = 0usize;
         for token in tokens {
-            let tlen = token.chars().count();
+            let tlen = col_width(&token);
             if line_len == 0 {
                 line.push_str(&token);
                 line_len = tlen;
@@ -162,28 +227,29 @@ pub fn desc_block(desc: &str, mode: DescMode, indent: usize, width: usize) -> Op
     })
 }
 
-/// Truncate `s` to at most `max` columns (Unicode scalar values), appending `…`
-/// when shortened. `max == 0` yields an empty string.
+/// Truncate `s` to at most `max` display columns, appending `…` when
+/// shortened. `max == 0` yields an empty string.
 pub fn truncate(s: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
     }
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= max {
+    if col_width(s) <= max {
         return s.to_string();
     }
-    if max == 1 {
-        return "…".to_string();
+    // Room for the text before the one-column `…`.
+    let room = max - 1;
+    let mut out = String::new();
+    let mut used = 0;
+    for c in s.chars() {
+        let w = char_width(c);
+        if used + w > room {
+            break;
+        }
+        out.push(c);
+        used += w;
     }
-    let mut out: String = chars[..max - 1].iter().collect();
     out.push('…');
     out
-}
-
-/// Width of `s` in columns (Unicode scalar values — display width is not yet
-/// accounted for, matching [`hard_wrap`]).
-fn col_width(s: &str) -> usize {
-    s.chars().count()
 }
 
 /// Columns between adjacent table columns.
@@ -317,7 +383,9 @@ fn render_row(cells: &[String], widths: &[usize], gutter: &str) -> String {
             if i == last {
                 cell
             } else {
-                format!("{cell:<w$}")
+                // Pad by display width: `{:<w$}` counts characters.
+                let pad = w.saturating_sub(col_width(&cell));
+                format!("{cell}{}", " ".repeat(pad))
             }
         })
         .collect();
@@ -577,5 +645,40 @@ mod tests {
             lines[1]
         );
         assert_eq!(lines[3], "     [note]");
+    }
+
+    #[test]
+    fn wide_characters_count_two_columns() {
+        assert_eq!(col_width("日本語"), 6);
+        // 2 + 2 + the one-column ellipsis.
+        assert_eq!(truncate("日本語", 5), "日本…");
+        // No room for half a character: the cut leaves a column free.
+        assert_eq!(truncate("日本語", 4), "日…");
+        assert_eq!(truncate("日本語", 6), "日本語");
+        assert_eq!(hard_wrap("日本語", 4), "日本\n語");
+        assert!(
+            wrap_words("日本語 のタスク 名前", 8)
+                .lines()
+                .all(|l| col_width(l) <= 8)
+        );
+    }
+
+    #[test]
+    fn padding_aligns_wide_cells() {
+        let rows = vec![
+            vec!["日本".to_string(), "x".to_string()],
+            vec!["ab".to_string(), "y".to_string()],
+        ];
+        let out = render_table(&["N", "V"], &rows, None, usize::MAX);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines, ["N     V", "日本  x", "ab    y"]);
+    }
+
+    #[test]
+    fn an_unlimited_budget_never_truncates() {
+        let long = "n".repeat(500);
+        let rows = vec![vec!["1".to_string(), long.clone()]];
+        let out = render_table(&["ID", "NAME"], &rows, Some(1), usize::MAX);
+        assert!(out.contains(&long));
     }
 }

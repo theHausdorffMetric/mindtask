@@ -14,7 +14,7 @@ use mindtask::report::Report;
 use super::concept;
 use super::format::{OutputFormat, print_json};
 use super::markdown;
-use super::render::{DescMode, TableGroup, render_table_grouped, resolve_wrap_width};
+use super::render::{DescMode, TableGroup, render_table_grouped, resolve_wrap_width, table_budget};
 use super::state_filter::{StateFilter, hidden_footer};
 use super::task::{TASK_HEADERS, desc_block_for, join_ids, row_cells};
 
@@ -76,7 +76,7 @@ fn tasks_by_concept(project: &Project, report: &Report, desc: DescMode) {
             .collect();
         say!(
             "{}",
-            render_table_grouped(&TASK_HEADERS, &groups, Some(1), width)
+            render_table_grouped(&TASK_HEADERS, &groups, Some(1), table_budget())
         );
     }
     if let Some(footer) = hidden_footer(&report.hidden) {
