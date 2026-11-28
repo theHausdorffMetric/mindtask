@@ -107,15 +107,21 @@ planned old→new mapping without writing.
 
 ```
 mindtask task add <NAME> [--description <DESC>] [--duration <DAYS>] [--due <DATETIME>]
-                         [--concept <ID> ...]   # --concept is repeatable; links the task at creation
-mindtask task rm <ID>
-mindtask task edit <ID> [--name <NAME>] [--description <DESC>] [--clear-description]
+                         [--concept <ID> ...] [--depends-on <IDS>]  # links and dependencies at creation
+mindtask task rm <IDS>
+mindtask task edit <ID> [--name <NAME>] [--description <DESC> | --append <TEXT> | --clear-description]
                         [--duration <DAYS>] [--clear-duration]
+mindtask task estimate <ID=DAYS>...     # Durations for several tasks at once; ID=- clears one
 mindtask task ls [--state <STATE,...>] [-d[=short|full]] [--format text|md|json]
-mindtask task show <ID>
-mindtask task state <ID> <todo|in_progress|done>
-mindtask task due <ID> [DATE] [--clear]
+mindtask task show <IDS>
+mindtask task state <IDS> <todo|in_progress|done>
+mindtask task due <IDS> [DATE] [--clear]
 ```
+
+`<IDS>` is one ID or a comma-separated list (`3,4,7`). A command over several
+IDs is all or nothing: if one fails, none is changed and nothing is printed
+but the error. `--append` adds its text as a new paragraph at the end of the
+description — use it for a dated note instead of rewriting the description.
 
 The task-listing commands (`task ls`, `report`, `concept report`) default to
 `--state todo,in_progress` — **done tasks are hidden**. `--state` takes any
@@ -229,8 +235,9 @@ structured even when text would print a sentence (empty `tasks`, not
 ### Dependencies (between tasks)
 
 ```
-mindtask depend add <TASK_ID> <DEPENDS_ON>   # TASK_ID depends on DEPENDS_ON
+mindtask depend add <TASK_ID> <DEPENDS_ON>   # TASK_ID depends on DEPENDS_ON (one ID or a list: 1,3)
 mindtask depend rm <TASK_ID> <DEPENDS_ON>
+mindtask depend chain <ID> <ID> [<ID>...]    # Each depends on the one before: chain 1 2 3 adds 2→1, 3→2
 ```
 
 The first argument is the task that **has** the dependency; the second is the task that must finish first.
@@ -258,8 +265,8 @@ and the count of tasks without a duration (`basis`, `unestimated` in JSON).
 ### Linking (task <-> concept)
 
 ```
-mindtask link <TASK_ID> <CONCEPT_ID>
-mindtask unlink <TASK_ID> <CONCEPT_ID>
+mindtask link <TASK_IDS> <CONCEPT_ID>     # e.g. link 3,4,5 2
+mindtask unlink <TASK_IDS> <CONCEPT_ID>
 ```
 
 ### Refs (citations to pages)

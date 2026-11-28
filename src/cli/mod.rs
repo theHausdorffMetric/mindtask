@@ -93,17 +93,29 @@ enum Command {
     /// Manage task dependencies
     #[command(subcommand)]
     Depend(DependCommand),
-    /// Link a task to a concept
+    /// Link tasks to a concept
     Link {
-        /// Task ID (e.g. 1)
-        task_id: TaskId,
+        /// Task IDs, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(
+            value_delimiter = ',',
+            num_args = 1,
+            required = true,
+            value_name = "TASK_IDS"
+        )]
+        task_ids: Vec<TaskId>,
         /// Concept ID (e.g. 1)
         concept_id: ConceptId,
     },
-    /// Unlink a task from a concept
+    /// Unlink tasks from a concept
     Unlink {
-        /// Task ID (e.g. 1)
-        task_id: TaskId,
+        /// Task IDs, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(
+            value_delimiter = ',',
+            num_args = 1,
+            required = true,
+            value_name = "TASK_IDS"
+        )]
+        task_ids: Vec<TaskId>,
         /// Concept ID (e.g. 1)
         concept_id: ConceptId,
     },
@@ -406,6 +418,10 @@ enum TaskCommand {
         /// Concept ID to link the task to (repeatable, e.g. --concept 1 --concept 2)
         #[arg(long = "concept")]
         concepts: Vec<ConceptId>,
+        /// Tasks the new task depends on (comma-separated or repeated,
+        /// e.g. --depends-on 1,2)
+        #[arg(long, value_delimiter = ',', value_name = "IDS")]
+        depends_on: Vec<TaskId>,
         /// Ref to attach (repeatable, e.g. --ref knowledge/page.md#section)
         #[arg(long = "ref", value_name = "URI")]
         refs: Vec<String>,
@@ -418,11 +434,14 @@ enum TaskCommand {
         #[arg(long)]
         name: Option<String>,
         /// New description (use --clear-description to remove)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "append")]
         description: Option<String>,
         /// Clear the description
-        #[arg(long)]
+        #[arg(long, conflicts_with = "append")]
         clear_description: bool,
+        /// Add TEXT to the end of the description, as a new paragraph
+        #[arg(long, value_name = "TEXT")]
+        append: Option<String>,
         /// New duration in days
         #[arg(long, value_parser = task::parse_duration)]
         duration: Option<f64>,
@@ -430,10 +449,18 @@ enum TaskCommand {
         #[arg(long)]
         clear_duration: bool,
     },
-    /// Remove a task
+    /// Remove tasks
     Rm {
-        /// Task ID to remove (e.g. 1)
-        id: TaskId,
+        /// Task IDs to remove, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(value_delimiter = ',', required = true, value_name = "IDS")]
+        ids: Vec<TaskId>,
+    },
+    /// Set or clear durations: ID=DAYS pairs, `-` for DAYS to clear (e.g.
+    /// `task estimate 3=2 4=0.5 7=-`)
+    Estimate {
+        /// ID=DAYS pairs
+        #[arg(required = true, value_name = "ID=DAYS", value_parser = task::parse_estimate)]
+        estimates: Vec<(TaskId, Option<f64>)>,
     },
     /// List all tasks
     Ls {
@@ -486,23 +513,31 @@ enum TaskCommand {
         #[arg(long, value_enum, default_value_t)]
         format: OutputFormat,
     },
-    /// Show details of a task
+    /// Show details of tasks
     Show {
-        /// Task ID (e.g. 1)
-        id: TaskId,
+        /// Task IDs, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(value_delimiter = ',', required = true, value_name = "IDS")]
+        ids: Vec<TaskId>,
     },
-    /// Set the state of a task
+    /// Set the state of tasks
     State {
-        /// Task ID (e.g. 1)
-        id: TaskId,
+        /// Task IDs, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(
+            value_delimiter = ',',
+            num_args = 1,
+            required = true,
+            value_name = "IDS"
+        )]
+        ids: Vec<TaskId>,
         /// New state
         #[arg(value_enum)]
         state: TaskStateArg,
     },
-    /// Set or clear the due date of a task
+    /// Set or clear the due date of tasks
     Due {
-        /// Task ID (e.g. 1)
-        id: TaskId,
+        /// Task IDs, comma-separated (e.g. 1 or 1,2,3)
+        #[arg(value_delimiter = ',', num_args = 1, action = clap::ArgAction::Set, required = true, value_name = "IDS")]
+        ids: Vec<TaskId>,
         /// Due date (e.g. 2025-03-15T14:00, 2025-03-15T14:00[America/New_York])
         date: Option<String>,
         /// Clear the due date
@@ -513,19 +548,28 @@ enum TaskCommand {
 
 #[derive(Subcommand)]
 enum DependCommand {
-    /// Add a dependency between tasks
+    /// Add dependencies: TASK_ID depends on each of DEPENDS_ON
     Add {
-        /// Task that depends on another (e.g. 2)
+        /// Task that depends on others (e.g. 2)
         task_id: TaskId,
-        /// Task that must finish first (e.g. 1)
-        depends_on: TaskId,
+        /// Tasks that must finish first, comma-separated (e.g. 1 or 1,3)
+        #[arg(value_delimiter = ',', required = true, value_name = "DEPENDS_ON")]
+        depends_on: Vec<TaskId>,
     },
-    /// Remove a dependency between tasks
+    /// Remove dependencies of a task
     Rm {
-        /// Task that has the dependency (e.g. 2)
+        /// Task that has the dependencies (e.g. 2)
         task_id: TaskId,
-        /// Dependency to remove (e.g. 1)
-        depends_on: TaskId,
+        /// Dependencies to remove, comma-separated (e.g. 1 or 1,3)
+        #[arg(value_delimiter = ',', required = true, value_name = "DEPENDS_ON")]
+        depends_on: Vec<TaskId>,
+    },
+    /// Make each task depend on the one before it: `depend chain 1 2 3`
+    /// adds 2 → 1 and 3 → 2
+    Chain {
+        /// Task IDs in order, first to last (at least two)
+        #[arg(num_args = 2.., required = true, value_name = "IDS")]
+        ids: Vec<TaskId>,
     },
 }
 
@@ -815,7 +859,13 @@ fn dispatch() -> Result<()> {
     let (mut proj, snapshot) = load_project(&path, check)?;
     let loaded = proj.clone();
     let today = clock(&proj, now.as_deref())?;
-    execute(command, &mut proj, &path, graph, &today)?;
+    let result = execute(command, &mut proj, &path, graph, &today);
+    if result.is_err() && proj != loaded {
+        // A command that changed the project and then failed is not saved;
+        // its buffered lines describe changes that did not persist.
+        out::discard();
+    }
+    result?;
     if proj != loaded {
         // Every mutation goes through the model's guards, so this never fires
         // on a valid project; it keeps a bug from reaching the file.
@@ -912,25 +962,42 @@ fn execute(
                 duration,
                 due,
                 concepts,
+                depends_on,
                 refs,
-            } => task::add(proj, name, description, duration, due, concepts, refs),
+            } => task::add(
+                proj,
+                task::NewTask {
+                    name,
+                    description,
+                    duration,
+                    due,
+                    concepts,
+                    depends_on,
+                    refs,
+                },
+            ),
             TaskCommand::Edit {
                 id,
                 name,
                 description,
                 clear_description,
+                append,
                 duration,
                 clear_duration,
             } => task::edit(
                 proj,
                 id,
-                name,
-                description,
-                clear_description,
-                duration,
-                clear_duration,
+                task::TaskEdit {
+                    name,
+                    description,
+                    clear_description,
+                    append,
+                    duration,
+                    clear_duration,
+                },
             ),
-            TaskCommand::Rm { id } => task::remove(proj, id),
+            TaskCommand::Rm { ids } => task::remove(proj, &ids),
+            TaskCommand::Estimate { estimates } => task::estimate(proj, &estimates),
             TaskCommand::Ls {
                 state,
                 ready,
@@ -955,28 +1022,29 @@ fn execute(
                 };
                 task::list(proj, &query, today, description.unwrap_or_default(), format)
             }
-            TaskCommand::Show { id } => task::show(proj, id, today),
-            TaskCommand::State { id, state } => task::set_state(proj, id, state.into()),
-            TaskCommand::Due { id, date, clear } => task::set_due(proj, id, date, clear),
+            TaskCommand::Show { ids } => task::show(proj, &ids, today),
+            TaskCommand::State { ids, state } => task::set_state(proj, &ids, state.into()),
+            TaskCommand::Due { ids, date, clear } => task::set_due(proj, &ids, date, clear),
         },
         Command::Depend(cmd) => match cmd {
             DependCommand::Add {
                 task_id,
                 depends_on,
-            } => task::add_dep(proj, task_id, depends_on),
+            } => task::add_deps(proj, task_id, &depends_on),
             DependCommand::Rm {
                 task_id,
                 depends_on,
-            } => task::remove_dep(proj, task_id, depends_on),
+            } => task::remove_deps(proj, task_id, &depends_on),
+            DependCommand::Chain { ids } => task::chain(proj, &ids),
         },
         Command::Link {
-            task_id,
+            task_ids,
             concept_id,
-        } => task::link(proj, task_id, concept_id),
+        } => task::link(proj, &task_ids, concept_id),
         Command::Unlink {
-            task_id,
+            task_ids,
             concept_id,
-        } => task::unlink(proj, task_id, concept_id),
+        } => task::unlink(proj, &task_ids, concept_id),
         Command::Ref(cmd) => match cmd {
             RefCommand::Add { uri, task, concept } => {
                 reference::add(proj, ref_owner(task, concept), &uri)

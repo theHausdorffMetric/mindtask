@@ -174,7 +174,13 @@ pub fn wrap_block(text: &str, indent: usize, width: usize) -> String {
     let pad = " ".repeat(indent);
     wrap_words(text, avail_width(width, indent))
         .lines()
-        .map(|line| format!("{pad}{line}"))
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                format!("{pad}{line}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -221,7 +227,13 @@ pub fn desc_block(desc: &str, mode: DescMode, indent: usize, width: usize) -> Op
     let pad = " ".repeat(indent);
     desc_text(desc, mode, avail_width(width, indent)).map(|text| {
         text.lines()
-            .map(|line| format!("{pad}{line}"))
+            .map(|line| {
+                if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("{pad}{line}")
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")
     })

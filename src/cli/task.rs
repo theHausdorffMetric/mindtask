@@ -115,15 +115,27 @@ pub(super) fn task_desc_block(task: &Task, mode: DescMode, width: usize) -> Opti
     desc_block_for(task.description.as_deref(), mode, width)
 }
 
-pub fn add(
-    project: &mut Project,
-    name: String,
-    description: Option<String>,
-    duration: Option<f64>,
-    due: Option<String>,
-    concepts: Vec<ConceptId>,
-    refs: Vec<String>,
-) -> Result<()> {
+/// What `task add` creates.
+pub struct NewTask {
+    pub name: String,
+    pub description: Option<String>,
+    pub duration: Option<f64>,
+    pub due: Option<String>,
+    pub concepts: Vec<ConceptId>,
+    pub depends_on: Vec<TaskId>,
+    pub refs: Vec<String>,
+}
+
+pub fn add(project: &mut Project, new: NewTask) -> Result<()> {
+    let NewTask {
+        name,
+        description,
+        duration,
+        due,
+        concepts,
+        depends_on,
+        refs,
+    } = new;
     let due = due
         .map(|d| parse_due(&d, project.timezone_or_utc()))
         .transpose()
@@ -136,6 +148,11 @@ pub fn add(
             anyhow::bail!("concept {cid} not found");
         }
     }
+    for &dep in &depends_on {
+        if project.get_task(dep).is_none() {
+            anyhow::bail!("task {dep} not found (--depends-on)");
+        }
+    }
     check_refs(&refs)?;
 
     let id = project
@@ -146,6 +163,12 @@ pub fn add(
         project
             .link_concept(id, *cid)
             .context("failed to link concept")?;
+    }
+    for &dep in &depends_on {
+        // A new task has no dependents, so no dependency can close a cycle.
+        project
+            .add_dependency(id, dep)
+            .context("failed to add dependency")?;
     }
     for r in &refs {
         // Refs validated above.
@@ -165,6 +188,9 @@ pub fn add(
             .join(", ");
         notes.push(format!("linked to concept(s) {linked}"));
     }
+    if !task.depends_on.is_empty() {
+        notes.push(format!("depends on {}", join_ids(&task.depends_on)));
+    }
     if !task.refs.is_empty() {
         notes.push(format!("refs: {}", task.refs.join(", ")));
     }
@@ -176,17 +202,46 @@ pub fn add(
     Ok(())
 }
 
-pub fn edit(
-    project: &mut Project,
-    id: TaskId,
-    name: Option<String>,
-    description: Option<String>,
-    clear_description: bool,
-    duration: Option<f64>,
-    clear_duration: bool,
-) -> Result<()> {
+/// What `task edit` changes.
+pub struct TaskEdit {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub clear_description: bool,
+    /// A paragraph to add at the end of the description.
+    pub append: Option<String>,
+    pub duration: Option<f64>,
+    pub clear_duration: bool,
+}
+
+/// `text` added to `existing` as a new paragraph (a blank line between),
+/// or `text` alone when there is no description yet. A blank `text` adds
+/// nothing.
+pub(super) fn append_paragraph(existing: Option<&str>, text: &str) -> Option<String> {
+    let text = text.trim();
+    let existing = existing.map(str::trim_end).filter(|e| !e.is_empty());
+    match (existing, text.is_empty()) {
+        (e, true) => e.map(str::to_string),
+        (None, false) => Some(text.to_string()),
+        (Some(e), false) => Some(format!("{e}\n\n{text}")),
+    }
+}
+
+pub fn edit(project: &mut Project, id: TaskId, edit: TaskEdit) -> Result<()> {
+    let TaskEdit {
+        name,
+        description,
+        clear_description,
+        append,
+        duration,
+        clear_duration,
+    } = edit;
     let desc = if clear_description {
         Some(None)
+    } else if let Some(text) = append {
+        let task = project
+            .get_task(id)
+            .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
+        Some(append_paragraph(task.description.as_deref(), &text))
     } else {
         description.map(Some)
     };
@@ -199,7 +254,7 @@ pub fn edit(
 
     if name.is_none() && desc.is_none() && dur.is_none() {
         anyhow::bail!(
-            "nothing to edit: provide --name, --description, --duration, \
+            "nothing to edit: provide --name, --description, --append, --duration, \
              --clear-description, and/or --clear-duration"
         );
     }
@@ -211,13 +266,64 @@ pub fn edit(
     Ok(())
 }
 
-pub fn remove(project: &mut Project, id: TaskId) -> Result<()> {
-    let name = project
-        .get_task(id)
-        .map(|t| t.name.clone())
-        .unwrap_or_default();
-    project.remove_task(id).context("failed to remove task")?;
-    say!("Removed task {} \"{}\"", id, name);
+/// `ids` in order with repeats removed.
+fn unique<T: PartialEq + Copy>(ids: &[T]) -> Vec<T> {
+    let mut out: Vec<T> = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+pub fn remove(project: &mut Project, ids: &[TaskId]) -> Result<()> {
+    for id in unique(ids) {
+        let name = project
+            .get_task(id)
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        project
+            .remove_task(id)
+            .with_context(|| format!("failed to remove task {id}"))?;
+        say!("Removed task {} \"{}\"", id, name);
+    }
+    Ok(())
+}
+
+/// clap `value_parser` for one `task estimate` pair: `ID=DAYS`, or `ID=-`
+/// to clear.
+pub(super) fn parse_estimate(s: &str) -> std::result::Result<(TaskId, Option<f64>), String> {
+    let (id, days) = s
+        .split_once('=')
+        .ok_or_else(|| format!("'{s}' is not ID=DAYS (e.g. 3=2.5, or 3=- to clear)"))?;
+    let id: TaskId = id
+        .trim()
+        .parse()
+        .map_err(|e| format!("'{s}': bad task ID: {e}"))?;
+    let days = days.trim();
+    if days == "-" {
+        return Ok((id, None));
+    }
+    parse_duration(days).map(|d| (id, Some(d)))
+}
+
+pub fn estimate(project: &mut Project, estimates: &[(TaskId, Option<f64>)]) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for &(id, _) in estimates {
+        if !seen.insert(id) {
+            anyhow::bail!("task {id} is estimated twice");
+        }
+    }
+    for &(id, days) in estimates {
+        project
+            .edit_task(id, None, None, Some(days))
+            .with_context(|| format!("failed to estimate task {id}"))?;
+        match days {
+            Some(d) => say!("Set {id} duration to {d} days"),
+            None => say!("Cleared duration for {id}"),
+        }
+    }
     Ok(())
 }
 
@@ -310,7 +416,7 @@ fn list_text(project: &Project, listing: &TaskListing, desc: DescMode, blocked: 
     }
 }
 
-pub fn show(project: &Project, id: TaskId, today: &Today) -> Result<()> {
+fn show_one(project: &Project, id: TaskId, today: &Today) -> Result<()> {
     let task = project
         .get_task(id)
         .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
@@ -377,64 +483,137 @@ pub fn show(project: &Project, id: TaskId, today: &Today) -> Result<()> {
     Ok(())
 }
 
-pub fn set_state(project: &mut Project, id: TaskId, state: TaskState) -> Result<()> {
-    project
-        .set_task_state(id, state)
-        .context("failed to set task state")?;
-    say!("Set {} state to {}", id, state);
-    Ok(())
-}
-
-pub fn set_due(project: &mut Project, id: TaskId, date: Option<String>, clear: bool) -> Result<()> {
-    if clear {
-        project
-            .set_task_due(id, None)
-            .context("failed to clear due date")?;
-        say!("Cleared due date for {}", id);
-    } else if let Some(date_str) = date {
-        let due = parse_due(&date_str, project.timezone_or_utc()).context("invalid due date")?;
-        project
-            .set_task_due(id, Some(due.clone()))
-            .context("failed to set due date")?;
-        say!("Set {} due to {}", id, format_due(&due, project));
-    } else {
-        anyhow::bail!("provide a date or use --clear");
+/// `task show`: each task in turn, a blank line between.
+pub fn show(project: &Project, ids: &[TaskId], today: &Today) -> Result<()> {
+    // Check every ID first, so a bad one prints nothing.
+    let ids = unique(ids);
+    if let Some(missing) = ids.iter().find(|&&id| project.get_task(id).is_none()) {
+        anyhow::bail!("task {missing} not found");
+    }
+    for (i, &id) in ids.iter().enumerate() {
+        if i > 0 {
+            say!();
+        }
+        show_one(project, id, today)?;
     }
     Ok(())
 }
 
-pub fn add_dep(project: &mut Project, task_id: TaskId, depends_on: TaskId) -> Result<()> {
-    project
-        .add_dependency(task_id, depends_on)
-        .context("failed to add dependency")?;
-    say!("Added dependency: {} depends on {}", task_id, depends_on);
+pub fn set_state(project: &mut Project, ids: &[TaskId], state: TaskState) -> Result<()> {
+    for id in unique(ids) {
+        project
+            .set_task_state(id, state)
+            .with_context(|| format!("failed to set the state of task {id}"))?;
+        say!("Set {} state to {}", id, state);
+    }
     Ok(())
 }
 
-pub fn remove_dep(project: &mut Project, task_id: TaskId, depends_on: TaskId) -> Result<()> {
-    project
-        .remove_dependency(task_id, depends_on)
-        .context("failed to remove dependency")?;
-    say!(
-        "Removed dependency: {} no longer depends on {}",
-        task_id,
-        depends_on
-    );
+pub fn set_due(
+    project: &mut Project,
+    ids: &[TaskId],
+    date: Option<String>,
+    clear: bool,
+) -> Result<()> {
+    let due = match (clear, date) {
+        (true, _) => None,
+        (false, Some(text)) => {
+            Some(parse_due(&text, project.timezone_or_utc()).context("invalid due date")?)
+        }
+        (false, None) => anyhow::bail!("provide a date or use --clear"),
+    };
+    for id in unique(ids) {
+        project
+            .set_task_due(id, due.clone())
+            .with_context(|| format!("failed to set the due date of task {id}"))?;
+        match &due {
+            None => say!("Cleared due date for {}", id),
+            Some(d) => say!("Set {} due to {}", id, format_due(d, project)),
+        }
+    }
     Ok(())
 }
 
-pub fn link(project: &mut Project, task_id: TaskId, concept_id: ConceptId) -> Result<()> {
-    project
-        .link_concept(task_id, concept_id)
-        .context("failed to link concept")?;
-    say!("Linked {} to {}", task_id, concept_id);
+pub fn add_deps(project: &mut Project, task_id: TaskId, depends_on: &[TaskId]) -> Result<()> {
+    for dep in unique(depends_on) {
+        project
+            .add_dependency(task_id, dep)
+            .context("failed to add dependency")?;
+        say!("Added dependency: {} depends on {}", task_id, dep);
+    }
     Ok(())
 }
 
-pub fn unlink(project: &mut Project, task_id: TaskId, concept_id: ConceptId) -> Result<()> {
-    project
-        .unlink_concept(task_id, concept_id)
-        .context("failed to unlink concept")?;
-    say!("Unlinked {} from {}", task_id, concept_id);
+pub fn remove_deps(project: &mut Project, task_id: TaskId, depends_on: &[TaskId]) -> Result<()> {
+    for dep in unique(depends_on) {
+        project
+            .remove_dependency(task_id, dep)
+            .context("failed to remove dependency")?;
+        say!(
+            "Removed dependency: {} no longer depends on {}",
+            task_id,
+            dep
+        );
+    }
     Ok(())
+}
+
+/// `depend chain A B C`: B depends on A, C on B.
+pub fn chain(project: &mut Project, ids: &[TaskId]) -> Result<()> {
+    if let Some(w) = ids.windows(2).find(|w| w[0] == w[1]) {
+        anyhow::bail!("task {} follows itself in the chain", w[0]);
+    }
+    for pair in ids.windows(2) {
+        let (before, after) = (pair[0], pair[1]);
+        project
+            .add_dependency(after, before)
+            .context("failed to add dependency")?;
+        say!("Added dependency: {} depends on {}", after, before);
+    }
+    Ok(())
+}
+
+pub fn link(project: &mut Project, task_ids: &[TaskId], concept_id: ConceptId) -> Result<()> {
+    for id in unique(task_ids) {
+        project
+            .link_concept(id, concept_id)
+            .context("failed to link concept")?;
+        say!("Linked {} to {}", id, concept_id);
+    }
+    Ok(())
+}
+
+pub fn unlink(project: &mut Project, task_ids: &[TaskId], concept_id: ConceptId) -> Result<()> {
+    for id in unique(task_ids) {
+        project
+            .unlink_concept(id, concept_id)
+            .context("failed to unlink concept")?;
+        say!("Unlinked {} from {}", id, concept_id);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_adds_a_paragraph() {
+        assert_eq!(append_paragraph(None, " note "), Some("note".into()));
+        assert_eq!(
+            append_paragraph(Some("first\n"), "second"),
+            Some("first\n\nsecond".into())
+        );
+        assert_eq!(append_paragraph(Some("kept"), "  "), Some("kept".into()));
+        assert_eq!(append_paragraph(Some(" "), "new"), Some("new".into()));
+    }
+
+    #[test]
+    fn estimate_pairs_parse_and_clear() {
+        assert_eq!(parse_estimate("3=2.5"), Ok((TaskId(3), Some(2.5))));
+        assert_eq!(parse_estimate("3 = -"), Ok((TaskId(3), None)));
+        assert!(parse_estimate("3").is_err());
+        assert!(parse_estimate("x=1").is_err());
+        assert!(parse_estimate("3=-1").is_err());
+    }
 }
