@@ -1,10 +1,23 @@
 # mindtask — Status
 
-## Current Phase: 0.16.0 (Phase 2, correct output and import) on branch `release/0.16.0`, stacked on 0.15.0; roadmap to 0.18.0 in docs/REVIEW-0.14.0.md
+## Current Phase: 0.17.0 (Phase 3, daily views) on branch `release/0.17.0`, on top of master (0.15.0 and 0.16.0 merged locally); next the four-week checkpoint, roadmap in docs/REVIEW-0.14.0.md
 
-**0.16.0-dev (2026-11-27, branch `release/0.16.0` on top of
-`release/0.15.0`; not merged, tagged or published): Phase 2, correct output
-and import** — task 299 of the ideas tracker, plus the type-level items of
+**0.17.0-dev (2026-11-28, branch `release/0.17.0`; not merged, tagged or
+published): Phase 3, daily views** — task 300 of the ideas tracker. A clock
+(`--now`) and the calendar-day rule for due dates (F15). `task ls --ready`,
+`--blocked` (with `BLOCKED BY`), `--overdue`, `--due-within`, `--concept`,
+`--sort`, `--group`; `next`; `status [ID]` with rollups; `diff OLD|- [NEW]`
+— each with `--format` and a `schema` (F22). Three state categories so a
+later state joins one. Pipe-readable tables: `--width`, never cut off a
+terminal, `wrap_width` only wraps, `unicode-width` (F19). Lists of IDs, all
+or nothing; `task add --depends-on`, `depend chain`, `task estimate`, `task
+edit --append` (F24). Skill: estimating and notes, narrower pre-approvals
+(F23). Exit test `tests/daily_views.rs`: eight everyday questions, one
+command each, `--now` fixed. Decisions taken (Dan, 2026-11-28): the library
+stays internal (Q6), due by calendar day, narrower pre-approvals.
+
+**0.16.0-dev (2026-11-27; merged into master locally 2026-11-28, not pushed,
+tagged or published): Phase 2, correct output and import** — task 299 of the ideas tracker, plus the type-level items of
 tasks 140/141. Schedule: an unestimated task is never critical, a
 zero-length project has none, `critical_chains`, basis and unestimated count
 in every output (F14, F21). Gantt from shared chart rows
@@ -22,8 +35,8 @@ node names, line-numbered errors, trim once, randomized test (F16).
 (moved to Phase 3 with F19), splitting `concept::report`, in-file tests for
 the CLI modules.
 
-**0.15.0-dev (2026-11-27, branch `release/0.15.0`, pushed; not merged,
-tagged or published): Phase 1, safe writes** — tasks 291–297 of the ideas
+**0.15.0-dev (2026-11-27, branch `release/0.15.0`, pushed; merged into master
+locally 2026-11-28, not tagged or published): Phase 1, safe writes** — tasks 291–297 of the ideas
 tracker. `just gate` (fmt, clippy, tests, doc, audit, MSRV 1.89) and a CI
 workflow (local branch `ci/github-actions`: the agent token cannot push
 workflow files); randomized model tests (found and fixed a non-atomic

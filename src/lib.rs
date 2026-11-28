@@ -19,6 +19,12 @@
 //! - [`report`] — View models behind the listings (`report`, `task ls`,
 //!   `concept tree`, `schedule`): what each shows, independent of rendering;
 //!   also the shape of the CLI's JSON output.
+//! - [`clock`] — The current moment as an input, and the rule that compares
+//!   due dates by calendar day in the project timezone.
+//! - [`progress`] — What can start, what waits and on what, and how far
+//!   along the work is: `next`, `status` and the `task ls` filters.
+//! - [`diff`] — What changed between two versions of a project.
+//! - [`chart`] — The Gantt chart's rows, by schedule or by due date.
 
 pub mod chart;
 pub mod clock;

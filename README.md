@@ -128,19 +128,27 @@ Concepts print in file (array) order, not by ID. Sibling order therefore follows
 Tasks form a dependency DAG. Each task has a workflow state (`todo`, `in_progress`, `done`).
 
 ```sh
-mindtask task add <NAME> [--description <TEXT>] [--duration <DAYS>] [--due <DATE>] [--concept <ID>]...
-mindtask task edit <ID> [--name <TEXT>] [--description <TEXT>] [--clear-description] [--duration <DAYS>] [--clear-duration]
-mindtask task rm <ID>
-mindtask task ls [--state <STATE,...>] [-d|--description[=short|full]] [--format text|md|json]
-mindtask task show <ID>
-mindtask task state <ID> <todo|in_progress|done>
-mindtask task due <ID> <DATE>
-mindtask task due <ID> --clear
+mindtask task add <NAME> [--description <TEXT>] [--duration <DAYS>] [--due <DATE>] [--concept <ID>]... [--depends-on <IDS>]
+mindtask task edit <ID> [--name <TEXT>] [--description <TEXT> | --append <TEXT> | --clear-description] [--duration <DAYS>] [--clear-duration]
+mindtask task estimate <ID=DAYS>...         # several durations at once; ID=- clears
+mindtask task rm <IDS>
+mindtask task ls [--state <STATE,...>] [--ready | --blocked] [--overdue] [--due-within <DAYS>] [--concept <ID>]
+                 [--sort id|due] [--group due|state] [-d|--description[=short|full]] [--format text|md|json]
+mindtask task show <IDS>
+mindtask task state <IDS> <todo|in_progress|done>
+mindtask task due <IDS> <DATE>
+mindtask task due <IDS> --clear
 ```
+
+`<IDS>` is one ID or a comma-separated list (`3,4,7`); `link`, `unlink`,
+`depend add` and `depend rm` take one too. A command over several IDs is all
+or nothing: when one fails, nothing is saved and only the error is printed.
+`--append` adds its text to the description as a new paragraph — a cheap way
+to keep dated notes.
 
 The task-listing commands — `task ls`, the top-level `report`, and `concept report` — default to showing open work only (`--state todo,in_progress`). Pass `--state` with any comma-separated or repeated combination of `todo`, `in_progress`, and `done`, or `--state all` for everything. Whenever the filter hides rows, a footer accounts for them, e.g. `(hidden: 12 done — --state all to show)`. `DEPENDS ON` cells always list dependency IDs verbatim, even when the referenced task's own row is hidden.
 
-The top-level `report` is the orientation view, so its task table follows the shape of the project rather than creation order: rows are grouped by each task's *primary* concept — the first one it lists (the first `--concept` at `task add`, or the first `link`) — and the groups run in the order the tree above prints them (depth-first; a parent's own tasks before its children's). Within a group, rows ascend by ID. Each group is titled with the concept's breadcrumb, `Root › … › Name {ID}`, truncated to the wrap width; one header row and one set of column widths span the whole table. Concepts with no visible task get no group (the tree already shows them), tasks linked to no concept close the table under `(no concept)`, and a task linked to several concepts appears once, with every concept still listed in `CONCEPTS`. `task ls` remains the flat, ID-ordered list for looking a task up.
+The top-level `report` is the orientation view, so its task table follows the shape of the project rather than creation order: rows are grouped by each task's *primary* concept — the first one it lists (the first `--concept` at `task add`, or the first `link`) — and the groups run in the order the tree above prints them (depth-first; a parent's own tasks before its children's). Within a group, rows ascend by ID. Each group is titled with the concept's breadcrumb, `Root › … › Name {ID}`, truncated to the wrap width; one header row and one set of column widths span the whole table. Concepts with no visible task get no group (the tree already shows them), tasks linked to no concept close the table under `(no concept)`, and a task linked to several concepts appears once, with every concept still listed in `CONCEPTS`. `task ls` remains the flat list, in the order the file stores the tasks (`--sort id` or `--sort due` to reorder), for looking a task up.
 
 Due dates accept multiple formats:
 - Date only: `2025-03-15` (midnight in project timezone)
@@ -226,7 +234,17 @@ or changed in meaning bumps the number.
   `groups` is the grouped table (`concept` — `null` for the unlinked group —,
   `title`, `tasks`); `hidden` counts the rows the `--state` filter removed
   per state.
-- `task ls` → `{ schema, states, tasks, hidden }`, the flat ID-ordered list.
+- `task ls` → `{ schema, states, today, query?, tasks, groups?, hidden }`,
+  the flat list; `query` echoes the filters beyond `--state`, `groups` (with
+  `--group`) names each group's rows by ID, in the order of `tasks`.
+- `next` → `{ schema, today, tasks, more, blocked }`; a row adds
+  `due_in_days`, `unblocks` and `slack` (only once durations exist).
+- `status` → `{ schema, today, concept?, total, rows }`; `total` and each row
+  carry `tasks`, `todo`, `in_progress`, `done`, `share_done`, `open`,
+  `ready`, `blocked`, `overdue`, `due_today`, `open_estimated`, `next_due?`.
+- `diff` → `{ schema, settings, concepts, tasks }`, each of the last two
+  `{ added, removed, changed }`; a change lists `field`, `old`, `new`, and for
+  a list `added`/`removed`.
 - `concept tree` → `{ schema, concepts }`.
 - `schedule` → `{ schema, basis, duration, estimated, unestimated,
   critical_path, critical_chains, critical_chains_truncated, tasks }` —
@@ -237,7 +255,7 @@ or changed in meaning bumps the number.
   narrows `tasks`, never the path or the chains.
 
 A task row is `{ id, name, state, description?, duration?, due?, depends_on,
-concepts, refs? }`, with `due` as an RFC 9557 string in the project
+blocked_by?, concepts, refs? }`, with `due` as an RFC 9557 string in the project
 timezone. JSON always carries the full description regardless of `-d`, and is
 structured even where the text form prints a sentence (an empty `tasks`
 array, not `No tasks.`).
@@ -332,6 +350,52 @@ ID   NAME                                       STATE  DUE  DEPENDS ON  CONCEPTS
 111  Fix Container Station lxdbr0 / Virtual S…  done   -    -           40
      …4 deletion), 10.0.7.1 no longer answers ARP from the LAN — verified from …
 ```
+
+### Daily views
+
+Each everyday question is one command. `--now <WHEN>` (any `--due` form) fixes
+the clock, so the answer can be repeated; without it the system clock is used.
+
+| Question | Command |
+| --- | --- |
+| What can I start now? | `mindtask task ls --ready` |
+| What should I do next? | `mindtask next` |
+| What is blocked, and by what? | `mindtask task ls --blocked` |
+| What is overdue? | `mindtask task ls --overdue` |
+| What is due this week? | `mindtask task ls --due-within 7 --sort due` |
+| How far along is the project? | `mindtask status` |
+| How much is left under a concept? | `mindtask status <ID>` |
+| What changed since the last commit? | `git show HEAD:.mindtask.json \| mindtask diff -` |
+
+```sh
+mindtask next [-n <N> | --all] [--concept <ID>] [--format text|md|json]
+mindtask status [ID] [--format text|md|json]
+mindtask diff <OLD|-> [NEW] [--format text|md|json]
+```
+
+- **Ready** is todo or in progress with every dependency done; **blocked** is
+  waiting on a dependency that is not. `task ls --blocked` lists only the open
+  dependencies (`BLOCKED BY`), and every JSON task row carries them as
+  `blocked_by`.
+- **Due dates are compared by calendar day in the project timezone.** A task
+  due today is due today until midnight, whatever time it carries, and overdue
+  from the next day. A done task is never overdue. `--due-within N` includes
+  the overdue ones; `--group due` splits them out (overdue, today, the next 7
+  days, later, no due date).
+- `next` orders the ready tasks: in progress first, then by due day, then by
+  how many tasks each would unblock. Its slack column is the baseline
+  schedule's and appears only once some task has a duration.
+- `status` shows counts by state, the share done, ready, blocked, overdue, the
+  next due date and how many open tasks carry an estimate — for the project,
+  then one row per root concept; `status <ID>` does the same for a concept and
+  its children. Each task counts once per row, however many of the row's
+  concepts it is linked to.
+- `diff` matches tasks and concepts by ID and lists what was added, removed
+  and changed, field by field (state, due, dependencies, concepts, refs,
+  name, parent, description). NEW defaults to the project file.
+- Internally every state falls in one of three categories — actionable,
+  parked, closed — and the views decide on the category, so a state added
+  later joins one without changing them.
 
 ### Scheduling
 
@@ -499,7 +563,7 @@ still overwrite a newer one's change.
 
 ## Limits
 
-These hold for 0.15.x; the plan to lift them is in
+These hold for 0.17.x; the plan to lift them is in
 [`docs/REVIEW-0.14.0.md`](https://github.com/theHausdorffMetric/mindtask/blob/master/docs/REVIEW-0.14.0.md).
 
 - **IDs are not stable.** A new ID is the highest existing one plus one, so
@@ -517,6 +581,13 @@ These hold for 0.15.x; the plan to lift them is in
 Output goes to stdout only after the command has saved, so a write can no
 longer be cut short by a closed pipe, and a reader that stops early
 (`mindtask report | head`) ends the command quietly with exit 0.
+
+Tables fit the terminal they are shown on by shortening the name column.
+Output that is not a terminal — a pipe, a file — is never shortened, so
+`mindtask task ls | grep …` sees every name whole; `--width <COLS>` fits a
+table on purpose. Descriptions wrap to `--width`, else the configured
+`wrap_width`, else the terminal, else 80 columns; the stored `wrap_width`
+never cuts a name. Widths are display columns: a CJK character takes two.
 
 ## Data Model
 
@@ -590,7 +661,10 @@ mindtask is also usable as a Rust library (`use mindtask::...`):
 - `mindtask::graph` — Tree validation, DAG cycle detection, topological sort, project validation (`GraphError`), every problem at once (`check::check_project`), the CPM schedule
 - `mindtask::refs` — Ref resolution against the project file's directory and the existence check (`base_dir`, `status`, `check`)
 - `mindtask::store` — JSON persistence (load/save; refuses newer format versions)
-- `mindtask::report` — View models behind the listings (`Report`, `TaskListing`, `ScheduleView`, `ConceptTree`; the primary-concept grouping and breadcrumbs) — also the shape of the CLI's JSON output
+- `mindtask::report` — View models behind the listings (`Report`, `TaskListing`, `ScheduleView`, `ConceptTree`, with `NextView`, `StatusView` and `ProjectDiff` from the modules above; the primary-concept grouping and breadcrumbs) — also the shape of the CLI's JSON output
+- `mindtask::clock` — `Today`: the current moment in the project timezone and the calendar-day rule for due dates (`when`, `days_until`, `is_overdue`)
+- `mindtask::progress` — Readiness and progress: the three state categories, `Board` (blockers, ready, what a task unblocks, subtrees), the `task ls` query (`TaskQuery`, `select`), `NextView`, `StatusView` and its `Rollup`
+- `mindtask::diff` — `ProjectDiff::between(old, new)`: what changed, by ID and field
 - `mindtask::chart` — The Gantt chart's rows (`Chart::build`, by schedule or due date), the view model every Gantt renderer draws from
 - `mindtask::export` — Diagram generation: `render(project, Format, Diagram)` with the root typed per kind, returning the text and its notes or an `ExportError` (PlantUML for every diagram, Graphviz DOT for tree and dag; Mermaid returns an error)
 

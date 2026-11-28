@@ -6,7 +6,68 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Work towards 0.16.0 (correct output and import), from the 0.14.0 review
+Work towards 0.17.0 (daily views), from the 0.14.0 review
+(`docs/REVIEW-0.14.0.md`), on top of 0.16.0. File format unchanged.
+
+### Added
+- **One command per everyday question** (F22). With `--now` fixed the
+  answers repeat:
+  - `task ls --ready` (can start: todo or in progress, every dependency
+    done) and `task ls --blocked` (waits on an open dependency; the
+    dependency column becomes `BLOCKED BY`, and JSON rows carry
+    `blocked_by`).
+  - `task ls --overdue`, `--due-within DAYS`, `--concept ID` (the concept
+    and everything below it), `--sort id|due`, `--group due|state`.
+  - `mindtask next`: the ready tasks, in progress first, then by due day,
+    then by how many tasks each unblocks; baseline slack only once some task
+    has a duration.
+  - `mindtask status [ID]`: counts by state, share done, ready, blocked,
+    overdue, next due and how many open tasks carry an estimate, then a row
+    per root concept (per child of ID), each task counted once per row.
+  - `mindtask diff OLD|- [NEW]`: what changed between two versions of the
+    file, by ID and field (`git show HEAD:.mindtask.json | mindtask diff -`).
+  Each has `--format text|md|json` from the start (`mindtask.next.v1`,
+  `mindtask.status.v1`, `mindtask.diff.v1`).
+- **A clock** (F15): the global `--now <WHEN>` takes any `--due` form; the
+  library takes the moment as an input (`mindtask::clock::Today`).
+- **Fewer invocations** (F24): `task state/due/rm/show`, `link`/`unlink`
+  and `depend add/rm` take a comma-separated list of IDs, all or nothing;
+  `task add --depends-on IDS`; `depend chain A B C`; `task estimate
+  ID=DAYS...` (`ID=-` clears); `task edit --append TEXT` adds a paragraph.
+- `--width <COLS>` fits text output on purpose.
+- Library: `mindtask::clock`, `mindtask::progress` (three state categories
+  — actionable, parked, closed — so a later state joins one; `Board`,
+  `TaskQuery`, `NextView`, `StatusView`), `mindtask::diff`,
+  `store::json::parse`.
+
+### Changed
+- **Due dates are compared by calendar day in the project timezone.** A
+  task due today stays due today until midnight, whatever its time; a done
+  task is never overdue. `task show` says where an open task's due date
+  stands (`overdue by 2 days`, `due tomorrow`).
+- **Piped output is never cut** (F19). Tables shorten their name column only
+  to `--width` or to the terminal stdout writes to; a pipe with stderr on a
+  terminal used to be cut to that terminal's width. The stored `wrap_width`
+  now only wraps descriptions and never cuts a name or a group title.
+- Widths are display columns (`unicode-width`): CJK text takes two columns
+  and aligns.
+- A command that changed the project and then failed prints only its error.
+- The skill pre-approves reading and the commands that add or change;
+  removals, `concept normalize`, `import`, `init` and `skill install` ask
+  first. It now says when and in which unit to estimate and how to keep
+  notes (F23).
+
+### Fixed
+- A blank line inside a wrapped description no longer carries the indent as
+  trailing spaces.
+
+### Development
+- New tests: `daily_views` (the exit test: eight questions, one command
+  each, `--now` fixed), `pipe_tables`, `fewer_invocations`.
+
+## [0.16.0] - unreleased
+
+Correct output and import, from the 0.14.0 review
 (`docs/REVIEW-0.14.0.md`), on top of 0.15.0. File format unchanged.
 
 ### Fixed
@@ -665,7 +726,8 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0

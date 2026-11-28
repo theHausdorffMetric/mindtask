@@ -5,12 +5,30 @@ description: >
   using mindtask. Triggers for requests like "add a task", "create a concept",
   "show the concept tree", "export a diagram", or any project planning activity
   involving mindtask.
-allowed-tools: Bash(mindtask *)
+# Pre-approved: reading, and the writes that add or change. Removals,
+# renumbering (`concept normalize`) and `skill install` ask first.
+allowed-tools: >-
+  Bash(mindtask --version), Bash(mindtask --help:*),
+  Bash(mindtask report:*), Bash(mindtask status:*), Bash(mindtask next:*),
+  Bash(mindtask schedule:*), Bash(mindtask validate:*), Bash(mindtask search:*),
+  Bash(mindtask export:*), Bash(mindtask diff:*),
+  Bash(mindtask task ls:*), Bash(mindtask task show:*),
+  Bash(mindtask task add:*), Bash(mindtask task edit:*),
+  Bash(mindtask task state:*), Bash(mindtask task due:*),
+  Bash(mindtask task estimate:*),
+  Bash(mindtask concept ls:*), Bash(mindtask concept tree:*),
+  Bash(mindtask concept show:*), Bash(mindtask concept report:*),
+  Bash(mindtask concept add:*), Bash(mindtask concept edit:*),
+  Bash(mindtask concept mv:*),
+  Bash(mindtask depend add:*), Bash(mindtask depend chain:*),
+  Bash(mindtask link:*), Bash(mindtask ref ls:*), Bash(mindtask ref add:*),
+  Bash(mindtask ref mv:*), Bash(mindtask config:*),
+  Bash(mindtask skill print:*), Bash(mindtask skill check:*)
 metadata:
   # Crate version this reference was last verified against. The
   # `skill_doc_sync` integration test fails on release if this drifts
   # from Cargo.toml — bump it here when cutting a new mindtask version.
-  documents-version: "0.16.0-dev"
+  documents-version: "0.17.0-dev"
 ---
 
 # mindtask — CLI for concept maps + task dependency graphs
@@ -36,7 +54,7 @@ data silently dropped. Older (version 1) files load unchanged and are marked
 so upgrade every machine that writes a shared project file before the first
 `ref add`.
 
-## Limits to respect (0.16.x)
+## Limits to respect (0.17.x)
 
 - **Parallel writes queue on a lock** (since 0.15.0): each write command
   locks `<project file>.lock` from load to save, so overlapping writes all land
@@ -178,6 +196,38 @@ mindtask diff <OLD|-> [NEW] [--format text|md|json] # What changed between two v
 - `diff` matches tasks and concepts by ID and lists field changes (state,
   due, dependencies, …); a description change is reported, not printed, in
   text (JSON carries both texts).
+
+### Estimates and notes
+
+A duration is an estimate of **working days of effort** (Monday to Friday),
+not elapsed calendar time and not a deadline — a deadline is `--due`.
+
+- **Estimate a task when its end is clear** — you could say when it is
+  done. Leave a vague or open-ended task without a duration rather than
+  guess; `status` counts how many open tasks carry one, and an unestimated
+  task is never critical.
+- **Units:** days, in halves for anything under a week (`0.5`, `1`, `2.5`);
+  `0` marks a milestone. Over 20 days, split the task instead.
+- **Ask before inventing numbers.** Use an estimate the user gave, or one
+  the work itself supports (a stated plan, a comparable finished task). Say
+  which estimates you set.
+- **Re-estimate, don't stretch:** when a task turns out bigger, set the new
+  duration (`task estimate 7=4`) rather than leaving the old one.
+- Several at once: `mindtask task estimate 3=2 4=0.5 9=-` (`-` clears).
+- **Notes go in with `--append`**, dated, one paragraph each:
+  `mindtask task edit 7 --append "2026-11-28: blocked on the vendor reply"`.
+  Do not rewrite the whole description to add a note, and keep dates that
+  are deadlines in `--due`, not in prose.
+
+### Pre-approved commands
+
+The skill pre-approves reading and the commands that add or change
+(`task add/edit/state/due/estimate`, `concept add/edit/mv`, `depend add/chain`,
+`link`, `ref add/mv`, `config`). **Removals ask first** (`task rm`,
+`concept rm`, `depend rm`, `unlink`, `ref rm`), as do `concept normalize`
+(it renumbers IDs), `import`, `init` and `skill install`. The rules match
+the command's start, so put global flags after it — `mindtask task ls -f
+plan.json`, `mindtask next --now 2026-11-28` — not before.
 
 ### Descriptions (`-d`)
 
