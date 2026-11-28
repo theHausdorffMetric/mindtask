@@ -135,6 +135,44 @@ table under `(no concept)`; a multi-concept task appears once, all its
 concepts still in `CONCEPTS`. `task ls` is the flat, ID-ordered list — use
 it to look a task up by ID.
 
+### Daily views (ready, blocked, overdue, progress, changes)
+
+```
+mindtask next [-n <N> | --all] [--concept <ID>] [--format text|md|json]  # What to work on: ready tasks, in progress first, then by due day, then by tasks unblocked
+mindtask status [ID] [--format text|md|json]       # Counts by state, % done, ready/blocked/overdue, next due, estimates; a row per root concept (per child of ID)
+mindtask task ls [--ready | --blocked] [--overdue] [--due-within <DAYS>] [--concept <ID>]
+                 [--sort id|due] [--group due|state]  # Filters combine with each other and with --state
+mindtask diff <OLD|-> [NEW] [--format text|md|json] # What changed between two versions of the file (NEW defaults to the project file)
+```
+
+| Question | One command |
+| --- | --- |
+| What can I start now? | `mindtask task ls --ready` |
+| What should I do next? | `mindtask next` |
+| What is blocked, and by what? | `mindtask task ls --blocked` |
+| What is overdue? | `mindtask task ls --overdue` |
+| What is due this week? | `mindtask task ls --due-within 7 --sort due` |
+| How far along is the project? | `mindtask status` |
+| How much is left under a concept? | `mindtask status <ID>` |
+| What changed since the last commit? | `git show HEAD:.mindtask.json \| mindtask diff -` |
+
+- **Ready** means todo or in progress with every dependency done; **blocked**
+  means waiting on a dependency that is not done. With `--blocked` the
+  dependency column lists only the open ones (`BLOCKED BY`; `blocked_by` in
+  JSON rows).
+- **Due dates are compared by calendar day in the project timezone.** A task
+  due today stays "due today" until midnight, whatever its time; it is overdue
+  from the next day. Done tasks are never overdue. `--due-within N` includes
+  overdue tasks.
+- `--concept <ID>` takes the concept and everything below it. `status` counts
+  each task once per row, however many of the row's concepts it is linked to.
+- `next` shows baseline slack only once some task has a duration.
+- The global `--now <WHEN>` (any `--due` form) fixes the clock, so an answer
+  can be repeated; without it the system clock is used.
+- `diff` matches tasks and concepts by ID and lists field changes (state,
+  due, dependencies, …); a description change is reported, not printed, in
+  text (JSON carries both texts).
+
 ### Descriptions (`-d`)
 
 `-d`/`--description` adds descriptions to `concept tree`, `concept report`,

@@ -8,6 +8,7 @@
 use clap::ValueEnum;
 
 use mindtask::model::task::TaskState;
+use mindtask::progress::{Grouping, Sort};
 use mindtask::report::Hidden;
 
 /// Every state, in display order (also the footer's count order).
@@ -65,6 +66,42 @@ impl StateArg {
             Self::InProgress => Some(TaskState::InProgress),
             Self::Done => Some(TaskState::Done),
             Self::All => None,
+        }
+    }
+}
+
+/// `task ls --sort`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SortArg {
+    /// By task ID
+    Id,
+    /// By due day, soonest first; tasks without one last
+    Due,
+}
+
+impl From<SortArg> for Sort {
+    fn from(s: SortArg) -> Self {
+        match s {
+            SortArg::Id => Self::Id,
+            SortArg::Due => Self::Due,
+        }
+    }
+}
+
+/// `task ls --group`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum GroupArg {
+    /// Overdue, today, the next 7 days, later, no due date
+    Due,
+    /// One group per state
+    State,
+}
+
+impl From<GroupArg> for Grouping {
+    fn from(g: GroupArg) -> Self {
+        match g {
+            GroupArg::Due => Self::Due,
+            GroupArg::State => Self::State,
         }
     }
 }

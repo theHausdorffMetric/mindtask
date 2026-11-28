@@ -1,19 +1,22 @@
 use anyhow::{Context, Result};
 
+use mindtask::clock::Today;
 use mindtask::model::id::{ConceptId, TaskId};
 use mindtask::model::project::Project;
 use mindtask::model::reference::RefOwner;
 use mindtask::model::task::{Task, TaskState, parse_due};
 use mindtask::model::validate::{validate_duration, validate_ref};
+use mindtask::progress::TaskQuery;
 use mindtask::report::{TaskListing, TaskRow};
 
 use super::format::{OutputFormat, print_json};
 use super::markdown;
 use super::reference::print_refs;
 use super::render::{
-    DESC_INDENT, DescMode, desc_block, render_table_with_blocks, resolve_wrap_width, wrap_block,
+    DESC_INDENT, DescMode, TableGroup, desc_block, render_table_grouped, render_table_with_blocks,
+    resolve_wrap_width, wrap_block,
 };
-use super::state_filter::{StateFilter, hidden_footer};
+use super::state_filter::hidden_footer;
 
 /// Check a `--ref` list up front — each value valid, no repeats — so a bad
 /// one is reported before the task or concept is created, with the same
@@ -223,59 +226,91 @@ pub(super) const TASK_HEADERS: [&str; 6] = ["ID", "NAME", "STATE", "DUE", "DEPEN
 
 pub fn list(
     project: &Project,
-    filter: &StateFilter,
+    query: &TaskQuery,
+    today: &Today,
     desc: DescMode,
     format: OutputFormat,
 ) -> Result<()> {
-    let listing = TaskListing::build(project, &filter.states());
+    if let Some(c) = query.concept
+        && project.get_concept(c).is_none()
+    {
+        anyhow::bail!("concept {c} not found");
+    }
+    let listing = TaskListing::query(project, query, today);
     match format {
         OutputFormat::Json => print_json(&listing),
         OutputFormat::Md => {
-            say_raw!("{}", markdown::task_listing(project, &listing, desc));
+            say_raw!(
+                "{}",
+                markdown::task_listing(project, &listing, desc, query.blocked)
+            );
             Ok(())
         }
         OutputFormat::Text => {
-            list_text(project, &listing, desc);
+            list_text(project, &listing, desc, query.blocked);
             Ok(())
         }
     }
 }
 
-fn list_text(project: &Project, listing: &TaskListing, desc: DescMode) {
+fn list_text(project: &Project, listing: &TaskListing, desc: DescMode, blocked: bool) {
     if project.tasks.is_empty() {
         say!("No tasks.");
         return;
     }
 
     if listing.tasks.is_empty() {
-        say!("No tasks in the selected states.");
+        if listing.query.is_some() {
+            say!("No tasks match the filters.");
+        } else {
+            say!("No tasks in the selected states.");
+        }
     } else {
         let width = resolve_wrap_width(project);
-        let rows: Vec<Vec<String>> = listing
-            .tasks
-            .iter()
-            .map(|row| {
-                let mut cells = row_cells(row);
-                cells.push(join_ids(&row.concepts));
-                cells
-            })
-            .collect();
-        let blocks: Vec<Option<String>> = listing
-            .tasks
-            .iter()
-            .map(|row| desc_block_for(row.description.as_deref(), desc, width))
-            .collect();
-        say!(
-            "{}",
-            render_table_with_blocks(&TASK_HEADERS, &rows, &blocks, Some(1), width)
-        );
+        let row_of = |row: &TaskRow| {
+            let mut cells = row_cells(row);
+            if blocked {
+                cells[4] = join_ids(&row.blocked_by);
+            }
+            cells.push(join_ids(&row.concepts));
+            cells
+        };
+        let block_of = |row: &TaskRow| desc_block_for(row.description.as_deref(), desc, width);
+        let mut headers = TASK_HEADERS;
+        if blocked {
+            headers[4] = "BLOCKED BY";
+        }
+        let table = match &listing.groups {
+            None => {
+                let rows: Vec<Vec<String>> = listing.tasks.iter().map(row_of).collect();
+                let blocks: Vec<Option<String>> = listing.tasks.iter().map(block_of).collect();
+                render_table_with_blocks(&headers, &rows, &blocks, Some(1), width)
+            }
+            Some(groups) => {
+                let mut rest = listing.tasks.as_slice();
+                let groups: Vec<TableGroup> = groups
+                    .iter()
+                    .map(|g| {
+                        let (rows, tail) = rest.split_at(g.tasks.len().min(rest.len()));
+                        rest = tail;
+                        TableGroup {
+                            title: format!("{} ({})", g.title, rows.len()),
+                            rows: rows.iter().map(row_of).collect(),
+                            blocks: rows.iter().map(block_of).collect(),
+                        }
+                    })
+                    .collect();
+                render_table_grouped(&headers, &groups, Some(1), width)
+            }
+        };
+        say!("{table}");
     }
     if let Some(footer) = hidden_footer(&listing.hidden) {
         say!("{footer}");
     }
 }
 
-pub fn show(project: &Project, id: TaskId) -> Result<()> {
+pub fn show(project: &Project, id: TaskId, today: &Today) -> Result<()> {
     let task = project
         .get_task(id)
         .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
@@ -302,7 +337,15 @@ pub fn show(project: &Project, id: TaskId) -> Result<()> {
     }
     say!("State:       {}", task.state);
     if let Some(due) = &task.due {
-        say!("Due:         {}", format_due(due, project));
+        if mindtask::progress::is_open(task.state) {
+            say!(
+                "Due:         {} ({})",
+                format_due(due, project),
+                today.when(due)
+            );
+        } else {
+            say!("Due:         {}", format_due(due, project));
+        }
     }
 
     if !task.depends_on.is_empty() {

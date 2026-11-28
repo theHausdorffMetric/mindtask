@@ -100,11 +100,18 @@ pub fn load_with_snapshot(path: &Path) -> Result<(Project, Snapshot)> {
         return Err(StoreError::NotFound(path.display().to_string()));
     }
     let contents = std::fs::read_to_string(path)?;
-    check_version(&contents)?;
-    let mut project: Project = serde_json::from_str(&contents)?;
+    let project = parse(&contents)?;
+    Ok((project, Snapshot { contents }))
+}
+
+/// A project from the text of a project file, as [`load`] reads it: the
+/// version checked, the ID counters recomputed. Nothing is validated.
+pub fn parse(contents: &str) -> Result<Project> {
+    check_version(contents)?;
+    let mut project: Project = serde_json::from_str(contents)?;
     project.version = FORMAT_VERSION;
     project.recompute_next_ids();
-    Ok((project, Snapshot { contents }))
+    Ok(project)
 }
 
 /// [`save`], unless the file no longer holds what `snapshot` recorded.

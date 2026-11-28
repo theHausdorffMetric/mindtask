@@ -146,7 +146,7 @@ fn description(desc: Option<&str>, mode: DescMode) -> Option<Md> {
 
 /// A GFM table: header, alignment row (`numeric` columns right-aligned),
 /// rows. No trailing newline.
-fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<Md>]) -> String {
+pub(super) fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<Md>]) -> String {
     let mut lines = Vec::with_capacity(rows.len() + 2);
     lines.push(format!("| {} |", headers.join(" | ")));
     let align: Vec<&str> = (0..headers.len())
@@ -161,7 +161,7 @@ fn table(headers: &[&str], numeric: &[usize], rows: &[Vec<Md>]) -> String {
 }
 
 /// Plain cells as table cells.
-fn texts(cells: Vec<String>) -> Vec<Md> {
+pub(super) fn texts(cells: Vec<String>) -> Vec<Md> {
     cells.iter().map(|c| Md::text(c)).collect()
 }
 
@@ -200,6 +200,8 @@ pub fn concept_tree(nodes: &[ConceptNode], mode: DescMode) -> String {
 struct TaskColumns {
     description: bool,
     refs: bool,
+    /// `Blocked by` (the open dependencies) in place of `Depends on`.
+    blocked: bool,
 }
 
 impl TaskColumns {
@@ -207,11 +209,17 @@ impl TaskColumns {
         Self {
             description: mode != DescMode::None,
             refs: rows.into_iter().any(|r| !r.refs.is_empty()),
+            blocked: false,
         }
     }
 
     fn headers(&self) -> Vec<&'static str> {
-        let mut h = vec!["ID", "Name", "State", "Due", "Depends on", "Concepts"];
+        let deps = if self.blocked {
+            "Blocked by"
+        } else {
+            "Depends on"
+        };
+        let mut h = vec!["ID", "Name", "State", "Due", deps, "Concepts"];
         if self.description {
             h.push("Description");
         }
@@ -223,6 +231,9 @@ impl TaskColumns {
 
     fn cells(&self, row: &TaskRow, mode: DescMode) -> Vec<Md> {
         let mut cells = row_cells(row);
+        if self.blocked {
+            cells[4] = join_ids(&row.blocked_by);
+        }
         cells.push(join_ids(&row.concepts));
         let mut cells = texts(cells);
         if self.description {
@@ -242,7 +253,7 @@ fn task_table(rows: &[TaskRow], cols: &TaskColumns, mode: DescMode) -> String {
 }
 
 /// An italic line of plain text.
-fn note(out: &mut String, text: &str) {
+pub(super) fn note(out: &mut String, text: &str) {
     let text = Md::text(text);
     if !text.is_empty() {
         out.push_str(&format!("\n_{text}_\n"));
@@ -285,19 +296,47 @@ pub fn report(project: &Project, report: &Report, mode: DescMode) -> String {
     out
 }
 
-/// `# Tasks` — the flat table of `task ls`.
-pub fn task_listing(project: &Project, listing: &TaskListing, mode: DescMode) -> String {
+/// `# Tasks` — the table of `task ls`: one, or one per group under its
+/// own heading. With `blocked`, the open dependencies replace `Depends on`.
+pub fn task_listing(
+    project: &Project,
+    listing: &TaskListing,
+    mode: DescMode,
+    blocked: bool,
+) -> String {
     let mut out = String::from("# Tasks\n\n");
     if project.tasks.is_empty() {
         out.push_str("_No tasks._\n");
         return out;
     }
     if listing.tasks.is_empty() {
-        out.push_str("_No tasks in the selected states._\n");
+        out.push_str(if listing.query.is_some() {
+            "_No tasks match the filters._\n"
+        } else {
+            "_No tasks in the selected states._\n"
+        });
     } else {
-        let cols = TaskColumns::for_rows(listing.tasks.iter(), mode);
-        out.push_str(&task_table(&listing.tasks, &cols, mode));
-        out.push('\n');
+        let mut cols = TaskColumns::for_rows(listing.tasks.iter(), mode);
+        cols.blocked = blocked;
+        match &listing.groups {
+            None => {
+                out.push_str(&task_table(&listing.tasks, &cols, mode));
+                out.push('\n');
+            }
+            Some(groups) => {
+                let mut rest = listing.tasks.as_slice();
+                for (i, group) in groups.iter().enumerate() {
+                    let (rows, tail) = rest.split_at(group.tasks.len().min(rest.len()));
+                    rest = tail;
+                    if i > 0 {
+                        out.push('\n');
+                    }
+                    out.push_str(&format!("## {}\n\n", Md::text(&group.title)));
+                    out.push_str(&task_table(rows, &cols, mode));
+                    out.push('\n');
+                }
+            }
+        }
     }
     footer(&mut out, &listing.hidden);
     out
@@ -452,6 +491,7 @@ mod tests {
             duration: None,
             due: None,
             depends_on: vec![],
+            blocked_by: vec![],
             concepts: vec![],
             refs: vec![],
         };

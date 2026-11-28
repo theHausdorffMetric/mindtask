@@ -36,6 +36,12 @@ pub mod schema {
     pub const CONCEPT_TREE: &str = "mindtask.concept-tree.v1";
     /// [`ScheduleView`](super::ScheduleView).
     pub const SCHEDULE: &str = "mindtask.schedule.v1";
+    /// [`NextView`](crate::progress::NextView).
+    pub const NEXT: &str = "mindtask.next.v1";
+    /// [`StatusView`](crate::progress::StatusView).
+    pub const STATUS: &str = "mindtask.status.v1";
+    /// [`ProjectDiff`](crate::diff::ProjectDiff).
+    pub const DIFF: &str = "mindtask.diff.v1";
 }
 
 /// The `concept tree` document: the forest under one key.
@@ -126,6 +132,10 @@ pub struct TaskRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<Zoned>,
     pub depends_on: Vec<TaskId>,
+    /// The dependencies still open, for an actionable task (see
+    /// [`crate::progress::Board::blockers`]); empty when it can start.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<TaskId>,
     pub concepts: Vec<ConceptId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
@@ -141,10 +151,24 @@ impl TaskRow {
             duration: task.duration,
             due: task.due.as_ref().map(|d| in_project_tz(d, project)),
             depends_on: task.depends_on.clone(),
+            blocked_by: blockers(task, project),
             concepts: task.concepts.clone(),
             refs: task.refs.clone(),
         }
     }
+}
+
+/// The open dependencies of `task` when it is actionable; empty otherwise.
+fn blockers(task: &Task, project: &Project) -> Vec<TaskId> {
+    use crate::progress::{Category, category, is_open};
+    if category(task.state) != Category::Actionable {
+        return Vec::new();
+    }
+    task.depends_on
+        .iter()
+        .copied()
+        .filter(|&d| project.get_task(d).is_some_and(|t| is_open(t.state)))
+        .collect()
 }
 
 /// `due` in the project's timezone (unchanged when the name is unknown).
@@ -246,7 +270,19 @@ pub struct TaskListing {
     /// Always [`schema::TASK_LIST`].
     pub schema: &'static str,
     pub states: Vec<TaskState>,
+    /// The day the date filters and groups were taken against; absent from
+    /// a listing built without a clock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub today: Option<jiff::civil::Date>,
+    /// The filters beyond `states`, as given; absent when none was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<crate::progress::TaskQuery>,
     pub tasks: Vec<TaskRow>,
+    /// With `--group`: the groups in order, each naming its rows by ID.
+    /// `tasks` holds the rows in the same order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<crate::progress::ListGroup>>,
+    /// Tasks the state filter removed from those the other filters kept.
     pub hidden: Hidden,
 }
 
@@ -256,10 +292,39 @@ impl TaskListing {
         Self {
             schema: schema::TASK_LIST,
             states: states.to_vec(),
+            today: None,
+            query: None,
             tasks: shown
                 .iter()
                 .map(|&t| TaskRow::from_task(t, project))
                 .collect(),
+            groups: None,
+            hidden: Hidden::count(hidden),
+        }
+    }
+
+    /// The listing `query` selects, with dates compared against `today`.
+    pub fn query(
+        project: &Project,
+        query: &crate::progress::TaskQuery,
+        today: &crate::clock::Today,
+    ) -> Self {
+        let board = crate::progress::Board::new(project);
+        let (shown, groups, hidden) = crate::progress::select(&board, query, today);
+        let plain = crate::progress::TaskQuery {
+            states: query.states.clone(),
+            ..Default::default()
+        };
+        Self {
+            schema: schema::TASK_LIST,
+            states: query.states.clone(),
+            today: Some(today.date()),
+            query: (*query != plain).then(|| query.clone()),
+            tasks: shown
+                .iter()
+                .map(|&t| TaskRow::from_task(t, project))
+                .collect(),
+            groups,
             hidden: Hidden::count(hidden),
         }
     }

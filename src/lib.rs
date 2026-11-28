@@ -21,10 +21,13 @@
 //!   also the shape of the CLI's JSON output.
 
 pub mod chart;
+pub mod clock;
+pub mod diff;
 pub mod export;
 pub mod graph;
 pub mod import;
 pub mod model;
+pub mod progress;
 pub mod refs;
 pub mod report;
 pub mod store;

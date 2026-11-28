@@ -3,6 +3,8 @@ mod out;
 
 mod concept;
 mod config;
+mod daily;
+mod diff;
 mod export;
 mod format;
 mod import;
@@ -23,9 +25,11 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
+use mindtask::clock::Today;
 use mindtask::model::id::{ConceptId, TaskId};
 use mindtask::model::project::Project;
 use mindtask::model::reference::RefOwner;
+use mindtask::progress::TaskQuery;
 use mindtask::store::json::Snapshot;
 use mindtask::store::lock::WriteLock;
 
@@ -49,6 +53,12 @@ pub struct Cli {
     /// in the current directory
     #[arg(short = 'f', long = "file", global = true, value_name = "PATH")]
     file: Option<PathBuf>,
+
+    /// The moment to take as now, instead of the system clock: any form
+    /// `--due` accepts (e.g. 2026-11-28, 2026-11-28T09:00), read in the
+    /// project timezone. Due dates are compared by calendar day there
+    #[arg(long, global = true, value_name = "WHEN")]
+    now: Option<String>,
 
     #[command(subcommand)]
     command: Command,
@@ -139,6 +149,45 @@ enum Command {
         #[arg(long, value_enum, default_value_t)]
         format: OutputFormat,
     },
+    /// What to work on: the tasks that can start now (every dependency
+    /// done), in progress first, then by due date, then by how many tasks
+    /// each unblocks
+    Next {
+        /// Show at most this many tasks
+        #[arg(short = 'n', long, value_name = "N", default_value_t = 10)]
+        limit: usize,
+        /// Show every ready task
+        #[arg(long, conflicts_with = "limit")]
+        all: bool,
+        /// Only tasks linked to this concept or one below it
+        #[arg(long, value_name = "ID")]
+        concept: Option<ConceptId>,
+        /// Output format
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
+    /// How far along the project (or one concept) is: counts by state,
+    /// share done, ready, blocked, overdue, next due, and how many open
+    /// tasks carry an estimate; then one row per root concept (per child)
+    Status {
+        /// Concept to report on, with a row per child (default: the whole
+        /// project, a row per root concept)
+        id: Option<ConceptId>,
+        /// Output format
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
+    /// What changed between two versions of a project file, matched by ID
+    /// (e.g. `git show HEAD~1:.mindtask.json | mindtask diff -`)
+    Diff {
+        /// The older version: a path, or "-" for stdin
+        old: PathBuf,
+        /// The newer version (default: the project file)
+        new: Option<PathBuf>,
+        /// Output format
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
     /// Show the computed schedule: earliest start/finish, slack, critical path
     Schedule {
         /// Show only tasks on the critical path
@@ -194,6 +243,9 @@ impl Command {
             Command::Init { .. }
             | Command::Skill(_)
             | Command::Report { .. }
+            | Command::Next { .. }
+            | Command::Status { .. }
+            | Command::Diff { .. }
             | Command::Schedule { .. }
             | Command::Validate { .. }
             | Command::Search { .. }
@@ -382,6 +434,31 @@ enum TaskCommand {
             default_value = "todo,in_progress"
         )]
         state: Vec<StateArg>,
+        /// Only tasks that can start now: todo or in progress, every
+        /// dependency done
+        #[arg(long, conflicts_with = "blocked")]
+        ready: bool,
+        /// Only tasks waiting on a dependency that is not done; the
+        /// dependency column then lists only those
+        #[arg(long)]
+        blocked: bool,
+        /// Only open tasks due on a day before today (in the project
+        /// timezone)
+        #[arg(long)]
+        overdue: bool,
+        /// Only tasks due within DAYS days from today, overdue ones included
+        #[arg(long, value_name = "DAYS")]
+        due_within: Option<u32>,
+        /// Only tasks linked to this concept or one below it
+        #[arg(long, value_name = "ID")]
+        concept: Option<ConceptId>,
+        /// Row order (default: as the file stores the tasks)
+        #[arg(long, value_enum)]
+        sort: Option<state_filter::SortArg>,
+        /// Group the rows: by due date (overdue, today, next 7 days, later,
+        /// none) or by state
+        #[arg(long, value_enum)]
+        group: Option<state_filter::GroupArg>,
         /// Show descriptions: bare for the full text, `=short` for a
         /// one-line lede
         #[arg(
@@ -607,6 +684,18 @@ fn load_project(path: &Path, check: LoadCheck) -> Result<(Project, Snapshot)> {
     Ok((proj, snapshot))
 }
 
+/// The clock: `--now` read in the project timezone, else the system clock.
+fn clock(project: &Project, now: Option<&str>) -> Result<Today> {
+    match now {
+        None => Ok(Today::system(project)),
+        Some(text) => {
+            let at = mindtask::model::task::parse_due(text, project.timezone_or_utc())
+                .context("invalid --now")?;
+            Ok(Today::new(at.timestamp(), project))
+        }
+    }
+}
+
 /// Save, unless another writer changed the file since `snapshot` was taken.
 fn save_project(path: &Path, project: &Project, snapshot: &Snapshot) -> Result<()> {
     mindtask::store::json::save_if_unchanged(path, project, snapshot)
@@ -662,11 +751,18 @@ pub fn run() -> Result<()> {
 /// already has, `config wrap-width --clear` when none is set) leaves the file
 /// untouched, and a dry run must rehearse on a copy.
 fn dispatch() -> Result<()> {
-    let Cli { file, command } = Cli::parse();
+    let Cli { file, now, command } = Cli::parse();
     let file = file.as_deref();
 
     match command {
         Command::Init { timezone } => return project::init(file, timezone),
+        Command::Diff { old, new, format } => {
+            let new = match new {
+                Some(p) => p,
+                None => resolve_project_file(file)?,
+            };
+            return diff::run(&old, &new, format);
+        }
         Command::Skill(cmd) => {
             return match cmd {
                 SkillCommand::Print => {
@@ -700,7 +796,8 @@ fn dispatch() -> Result<()> {
     };
     let (mut proj, snapshot) = load_project(&path, check)?;
     let loaded = proj.clone();
-    execute(command, &mut proj, &path, graph)?;
+    let today = clock(&proj, now.as_deref())?;
+    execute(command, &mut proj, &path, graph, &today)?;
     if proj != loaded {
         // Every mutation goes through the model's guards, so this never fires
         // on a valid project; it keeps a bug from reaching the file.
@@ -723,9 +820,10 @@ fn execute(
     proj: &mut mindtask::model::project::Project,
     path: &Path,
     graph: Option<mindtask::import::GraphInput>,
+    today: &Today,
 ) -> Result<()> {
     match command {
-        Command::Init { .. } | Command::Skill(_) => {
+        Command::Init { .. } | Command::Skill(_) | Command::Diff { .. } => {
             unreachable!("handled before loading a project")
         }
         Command::Report {
@@ -738,6 +836,13 @@ fn execute(
             description.unwrap_or_default(),
             format,
         ),
+        Command::Next {
+            limit,
+            all,
+            concept,
+            format,
+        } => daily::next(proj, today, (!all).then_some(limit), concept, format),
+        Command::Status { id, format } => daily::status(proj, today, id, format),
         Command::Schedule { critical, format } => schedule::run(proj, critical, format),
         Command::Validate { no_refs } => project::validate(proj, path, no_refs),
         Command::Concept(cmd) => match cmd {
@@ -810,15 +915,29 @@ fn execute(
             TaskCommand::Rm { id } => task::remove(proj, id),
             TaskCommand::Ls {
                 state,
+                ready,
+                blocked,
+                overdue,
+                due_within,
+                concept,
+                sort,
+                group,
                 description,
                 format,
-            } => task::list(
-                proj,
-                &StateFilter::new(&state),
-                description.unwrap_or_default(),
-                format,
-            ),
-            TaskCommand::Show { id } => task::show(proj, id),
+            } => {
+                let query = TaskQuery {
+                    states: StateFilter::new(&state).states(),
+                    ready,
+                    blocked,
+                    overdue,
+                    due_within,
+                    concept,
+                    sort: sort.map(Into::into).unwrap_or_default(),
+                    group: group.map(Into::into),
+                };
+                task::list(proj, &query, today, description.unwrap_or_default(), format)
+            }
+            TaskCommand::Show { id } => task::show(proj, id, today),
             TaskCommand::State { id, state } => task::set_state(proj, id, state.into()),
             TaskCommand::Due { id, date, clear } => task::set_due(proj, id, date, clear),
         },
