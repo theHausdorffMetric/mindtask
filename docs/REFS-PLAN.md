@@ -179,8 +179,8 @@ mindtask ref mv <OLD> <NEW> [--dry-run]   # rewrite a renamed page across every 
   ```
   Structure is valid.
   2 broken ref(s):
-    task 8      knowledge/llm-wiki.md   -> /home/dan/dev/ideas/knowledge/llm-wiki.md
-    concept 12  RND/index.md#term       -> /home/dan/dev/ideas/RND/index.md
+    task 8      knowledge/llm-wiki.md   -> /home/me/src/ideas/knowledge/llm-wiki.md
+    concept 12  RND/index.md#term       -> /home/me/src/ideas/RND/index.md
   Validation failed.
   ```
   exits non-zero. With no broken refs the existing `Project is valid.` line is

@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn wrap_words_never_exceeds_width() {
-        let text = "short 10.0.7.200/24 (ip neigh FAILED, no reply) supercalifragilistic";
+        let text = "short 10.0.0.200/24 (ip neigh FAILED, no reply) supercalifragilistic";
         for w in 4..40 {
             assert!(
                 wrap_words(text, w).lines().all(|l| l.chars().count() <= w),

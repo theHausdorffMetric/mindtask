@@ -348,7 +348,7 @@ box, and an unexpected substring match explains itself:
 ```
 ID   NAME                                       STATE  DUE  DEPENDS ON  CONCEPTS
 111  Fix Container Station lxdbr0 / Virtual S…  done   -    -           40
-     …4 deletion), 10.0.7.1 no longer answers ARP from the LAN — verified from …
+     …4 deletion), 10.0.0.1 no longer answers ARP from the LAN — verified from …
 ```
 
 ### Daily views

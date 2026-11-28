@@ -933,7 +933,7 @@ mod tests {
         // project stay readable as source.
         for name in [
             "Plain name",
-            "Fix (10.0.7.0/24) overlap",
+            "Fix (10.0.0.0/24) overlap",
             "a - b — c",
             "mindtask 0.14.1: read version before the strict parse (F6)",
             "snake_case a/b x*y, it's ok; v1.2",
