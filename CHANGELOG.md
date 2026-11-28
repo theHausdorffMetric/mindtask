@@ -6,8 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Work towards 0.17.0 (daily views), from the 0.14.0 review
-(`docs/REVIEW-0.14.0.md`), on top of 0.16.0. File format unchanged.
+## [0.17.0] - 2026-11-28
+
+The first release since 0.14.0: daily views, from the 0.14.0 review
+(`docs/REVIEW-0.14.0.md`). It also ships the work prepared as 0.15.0 (safe
+writes) and 0.16.0 (correct output and import), listed in their own sections
+below; neither was published or tagged on its own, and neither was 0.14.1.
+File format unchanged.
 
 ### Added
 - **One command per everyday question** (F22). With `--now` fixed the
@@ -65,7 +70,7 @@ Work towards 0.17.0 (daily views), from the 0.14.0 review
 - New tests: `daily_views` (the exit test: eight questions, one command
   each, `--now` fixed), `pipe_tables`, `fewer_invocations`.
 
-## [0.16.0] - unreleased
+## 0.16.0 - not published (ships in 0.17.0)
 
 Correct output and import, from the 0.14.0 review
 (`docs/REVIEW-0.14.0.md`), on top of 0.15.0. File format unchanged.
@@ -163,7 +168,7 @@ Correct output and import, from the 0.14.0 review
   importer fails at seed 1), `validate_report`, `refs_files`. One
   `clippy --fix` pass (I5). 416 tests; `just gate` passes on 1.89.
 
-## [0.15.0] - unreleased
+## 0.15.0 - not published (ships in 0.17.0)
 
 Safe writes, from the 0.14.0 review
 (`docs/REVIEW-0.14.0.md`). The first part was cut as 0.14.1 on a branch but
@@ -726,9 +731,8 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.16.0...HEAD
-[0.16.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.15.0...v0.16.0
-[0.15.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.15.0
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.17.0
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.11.0...v0.12.0
