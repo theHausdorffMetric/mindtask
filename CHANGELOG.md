@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-11-29
+
+No change in behaviour; republished so the crates.io page shows the cleaned
+README.
+
+### Changed
+- README and test examples use made-up IPs and home paths instead of real
+  ones.
+- CI on GitHub Actions: fmt, clippy, test, doc, package, MSRV and audit, plus
+  a weekly run.
+
 ## [0.17.0] - 2026-11-28
 
 The first release since 0.14.0: daily views, from the 0.14.0 review
