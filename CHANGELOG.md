@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-07
+
+Breaking for library users only (jiff 1 types); the CLI and the file format
+are unchanged.
+
 ### Changed
 - **jiff 1.1** instead of 0.2 (task 337). For library users this is
   breaking: due dates are `jiff::ZonedDateTime` (jiff 1 renamed `Zoned`),
@@ -753,7 +758,9 @@ rather than a patch bump; the CLI surface is unchanged.
   dependency graph: concept and task management, task dependencies, `search`,
   due dates with per-project timezone support, and JSON file storage.
 
-[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/theHausdorffMetric/mindtask/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.17.1...v0.18.0
+[0.17.1]: https://github.com/theHausdorffMetric/mindtask/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.14.0...v0.17.0
 [0.14.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/theHausdorffMetric/mindtask/compare/v0.12.0...v0.13.0
