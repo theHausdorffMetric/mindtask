@@ -1,6 +1,6 @@
 //! The task type and related helpers.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 
 use super::id::{ConceptId, TaskId};
@@ -74,7 +74,7 @@ pub struct Task {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_due"
     )]
-    pub due: Option<Zoned>,
+    pub due: Option<ZonedDateTime>,
     /// Tasks that must complete before this one can start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<TaskId>,
@@ -98,7 +98,7 @@ pub struct Task {
 /// file, leaving no command to repair it with; this one loads it, `validate`
 /// lists the dates whose offset was stale ([`stale_due_offset`]), and the
 /// next save writes the corrected offset.
-fn lenient_due<'de, D>(deserializer: D) -> std::result::Result<Option<Zoned>, D::Error>
+fn lenient_due<'de, D>(deserializer: D) -> std::result::Result<Option<ZonedDateTime>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -106,7 +106,7 @@ where
         return Ok(None);
     };
     lenient_due_parser()
-        .parse_zoned(&text)
+        .parse_zoned_datetime(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
 }
@@ -120,11 +120,11 @@ fn lenient_due_parser() -> jiff::fmt::temporal::DateTimeParser {
 /// that time, the date as it is read instead (by its local time, the offset
 /// recomputed). `None`
 /// when the stored text is consistent, or not a due date at all.
-pub fn stale_due_offset(text: &str) -> Option<Zoned> {
-    if text.parse::<Zoned>().is_ok() {
+pub fn stale_due_offset(text: &str) -> Option<ZonedDateTime> {
+    if text.parse::<ZonedDateTime>().is_ok() {
         return None;
     }
-    lenient_due_parser().parse_zoned(text).ok()
+    lenient_due_parser().parse_zoned_datetime(text).ok()
 }
 /// Why a due date could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -165,7 +165,7 @@ pub enum DueError {
 ///   same moment.
 /// - A local datetime: `2025-03-15T14:00` (in `default_tz`)
 /// - A date: `2025-03-15` (midnight in `default_tz`)
-pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned, DueError> {
+pub fn parse_due(input: &str, default_tz: &str) -> Result<ZonedDateTime, DueError> {
     let input = input.trim();
     let invalid = |source| DueError::Invalid {
         input: input.to_string(),
@@ -174,7 +174,7 @@ pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned, DueError> {
 
     // A zone annotation: the zone must exist and agree with any offset.
     if input.contains('[') {
-        return input.parse::<Zoned>().map_err(invalid);
+        return input.parse::<ZonedDateTime>().map_err(invalid);
     }
 
     let tz = jiff::tz::TimeZone::get(default_tz).map_err(|source| DueError::Timezone {
@@ -186,15 +186,15 @@ pub fn parse_due(input: &str, default_tz: &str) -> Result<Zoned, DueError> {
     if has_offset(input) {
         return input
             .parse::<jiff::Timestamp>()
-            .map(|ts| ts.to_zoned(tz))
+            .map(|ts| ts.to_zoned_datetime(tz))
             .map_err(invalid);
     }
 
     if let Ok(dt) = input.parse::<jiff::civil::DateTime>() {
-        return dt.to_zoned(tz).map_err(invalid);
+        return dt.to_zoned_datetime(tz).map_err(invalid);
     }
     if let Ok(date) = input.parse::<jiff::civil::Date>() {
-        return date.to_zoned(tz).map_err(invalid);
+        return date.to_zoned_datetime(tz).map_err(invalid);
     }
     Err(DueError::Unrecognised(input.to_string()))
 }

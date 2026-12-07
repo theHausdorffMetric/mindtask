@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use serde::Serialize;
 
 use crate::graph::schedule::{Schedule, schedule};
@@ -130,7 +130,7 @@ pub struct TaskRow {
     pub duration: Option<f64>,
     /// Due date, converted to the project timezone.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub due: Option<Zoned>,
+    pub due: Option<ZonedDateTime>,
     pub depends_on: Vec<TaskId>,
     /// The dependencies still open, for an actionable task (see
     /// [`crate::progress::Board::blockers`]); empty when it can start.
@@ -172,7 +172,7 @@ fn blockers(task: &Task, project: &Project) -> Vec<TaskId> {
 }
 
 /// `due` in the project's timezone (unchanged when the name is unknown).
-pub(crate) fn in_project_tz(due: &Zoned, project: &Project) -> Zoned {
+pub(crate) fn in_project_tz(due: &ZonedDateTime, project: &Project) -> ZonedDateTime {
     match jiff::tz::TimeZone::get(project.timezone_or_utc()) {
         Ok(tz) => due.with_time_zone(tz),
         Err(_) => due.clone(),

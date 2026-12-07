@@ -12,7 +12,7 @@
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 
 use crate::model::project::Project;
@@ -20,7 +20,7 @@ use crate::model::project::Project;
 /// "Now" in the project's timezone, and the calendar day it falls on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Today {
-    now: Zoned,
+    now: ZonedDateTime,
 }
 
 impl Today {
@@ -29,7 +29,7 @@ impl Today {
     pub fn new(now: Timestamp, project: &Project) -> Self {
         let tz = TimeZone::get(project.timezone_or_utc()).unwrap_or(TimeZone::UTC);
         Self {
-            now: now.to_zoned(tz),
+            now: now.to_zoned_datetime(tz),
         }
     }
 
@@ -39,7 +39,7 @@ impl Today {
     }
 
     /// The current moment, in the project's timezone.
-    pub fn now(&self) -> &Zoned {
+    pub fn now(&self) -> &ZonedDateTime {
         &self.now
     }
 
@@ -49,18 +49,18 @@ impl Today {
     }
 
     /// The calendar day `due` falls on, in the project's timezone.
-    pub fn due_day(&self, due: &Zoned) -> Date {
+    pub fn due_day(&self, due: &ZonedDateTime) -> Date {
         due.with_time_zone(self.now.time_zone().clone()).date()
     }
 
     /// Whole days from today to the day `due` falls on: `0` today, `1`
     /// tomorrow, `-3` three days ago.
-    pub fn days_until(&self, due: &Zoned) -> i64 {
+    pub fn days_until(&self, due: &ZonedDateTime) -> i64 {
         days_between(self.date(), self.due_day(due))
     }
 
     /// Where `due` stands against today.
-    pub fn when(&self, due: &Zoned) -> DueWhen {
+    pub fn when(&self, due: &ZonedDateTime) -> DueWhen {
         match self.days_until(due) {
             d if d < 0 => DueWhen::Overdue { days: -d },
             0 => DueWhen::Today,
@@ -69,7 +69,7 @@ impl Today {
     }
 
     /// Whether `due` lies on a day before today.
-    pub fn is_overdue(&self, due: &Zoned) -> bool {
+    pub fn is_overdue(&self, due: &ZonedDateTime) -> bool {
         self.days_until(due) < 0
     }
 }

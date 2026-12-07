@@ -39,8 +39,8 @@ pub(super) fn parse_duration(s: &str) -> std::result::Result<f64, String> {
     validate_duration(days).map_err(|e| e.to_string())
 }
 
-/// Format a Zoned datetime for display, converting to the project timezone.
-fn format_due(due: &jiff::Zoned, project: &Project) -> String {
+/// Format a ZonedDateTime datetime for display, converting to the project timezone.
+fn format_due(due: &jiff::ZonedDateTime, project: &Project) -> String {
     let tz_name = project.timezone_or_utc();
     if let Ok(tz) = jiff::tz::TimeZone::get(tz_name) {
         let converted = due.with_time_zone(tz);
@@ -53,7 +53,7 @@ fn format_due(due: &jiff::Zoned, project: &Project) -> String {
 /// Format a short due date for list columns (date + time, no seconds). The
 /// value is printed in its own zone — view-model rows already carry the
 /// project timezone (see [`TaskRow::from_task`]).
-pub(super) fn format_due_short(due: &jiff::Zoned) -> String {
+pub(super) fn format_due_short(due: &jiff::ZonedDateTime) -> String {
     format!(
         "{}-{:02}-{:02} {:02}:{:02}",
         due.year(),

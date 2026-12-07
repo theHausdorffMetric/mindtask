@@ -25,7 +25,7 @@ fn when_cell(days: Option<i64>) -> String {
 }
 
 /// `YYYY-MM-DD` of a due date, or `-`.
-fn day_cell(due: Option<&jiff::Zoned>) -> String {
+fn day_cell(due: Option<&jiff::ZonedDateTime>) -> String {
     due.map_or_else(|| "-".to_string(), |d| d.date().to_string())
 }
 

@@ -12,7 +12,7 @@ use super::id::{ConceptId, TaskId};
 use super::reference::{RefOwner, rewrite_path};
 use super::task::{Task, TaskState};
 use super::validate::{blank_as_none, validate_duration, validate_name, validate_ref};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 /// The project-file format version this build reads and writes.
 ///
@@ -542,7 +542,7 @@ impl Project {
         name: String,
         description: Option<String>,
         duration: Option<f64>,
-        due: Option<Zoned>,
+        due: Option<ZonedDateTime>,
     ) -> Result<TaskId> {
         let name = validate_name(&name)?;
         let duration = duration.map(validate_duration).transpose()?;
@@ -657,7 +657,7 @@ impl Project {
     }
 
     /// Set or clear a task's due date.
-    pub fn set_task_due(&mut self, id: TaskId, due: Option<Zoned>) -> Result<()> {
+    pub fn set_task_due(&mut self, id: TaskId, due: Option<ZonedDateTime>) -> Result<()> {
         let task = self
             .get_task_mut(id)
             .ok_or(ProjectError::TaskNotFound(id))?;

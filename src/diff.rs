@@ -252,7 +252,7 @@ pub fn show_value(field: &str, value: &Value) -> String {
         Value::Null => "-".to_string(),
         Value::String(s) if field == "name" => format!("{s:?}"),
         Value::String(s) if field == "due" => s
-            .parse::<jiff::Zoned>()
+            .parse::<jiff::ZonedDateTime>()
             .map_or_else(|_| s.clone(), |z| z.strftime("%Y-%m-%d %H:%M").to_string()),
         Value::String(s) => s.clone(),
         Value::Array(items) if items.is_empty() => "-".to_string(),

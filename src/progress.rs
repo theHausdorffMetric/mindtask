@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::Date;
 use serde::Serialize;
 
@@ -373,7 +373,7 @@ pub struct NextRow {
     pub state: TaskState,
     /// Due date, in the project timezone.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub due: Option<Zoned>,
+    pub due: Option<ZonedDateTime>,
     /// Days from today to the due day; negative when overdue.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_in_days: Option<i64>,
@@ -489,7 +489,7 @@ fn slack_by_task(project: &Project) -> HashMap<TaskId, f64> {
 pub struct NextDue {
     pub id: TaskId,
     pub name: String,
-    pub due: Zoned,
+    pub due: ZonedDateTime,
     pub due_in_days: i64,
 }
 

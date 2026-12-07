@@ -143,7 +143,7 @@ fn print_refs(refs: &[&BrokenRef], with_status: bool) {
 /// `(task ID, stored text, as read)` for every due date in the file whose
 /// stored offset contradicts its zone. Read from the file itself: the loaded
 /// project already holds the resolved dates.
-fn stale_due_offsets(path: &Path) -> Vec<(u64, String, jiff::Zoned)> {
+fn stale_due_offsets(path: &Path) -> Vec<(u64, String, jiff::ZonedDateTime)> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };

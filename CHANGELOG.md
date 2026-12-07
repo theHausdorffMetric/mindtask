@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **jiff 1.1** instead of 0.2 (task 337). For library users this is
+  breaking: due dates are `jiff::ZonedDateTime` (jiff 1 renamed `Zoned`),
+  e.g. `Task::due`, `parse_due` and `Clock::now`. For the CLI nothing
+  changes: the project file is byte-identical, and `report`, `task ls`,
+  `next`, `status`, `schedule` and `diff` print the same output as 0.17.1
+  (compared on a real project file).
+- Dependencies refreshed in `Cargo.lock`, so `cargo install --locked` gets
+  serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650: serde_json
+  parses the project file).
+
 ## [0.17.1] - 2026-11-29
 
 No change in behaviour; republished so the crates.io page shows the cleaned
