@@ -28,8 +28,10 @@ test-skill-doc:
 msrv := "1.89"
 
 # Run the whole gate: format, lints, tests, docs, advisories, MSRV
-gate: fmt-check clippy test doc audit test-msrv
-    echo "gate: all checks passed"
+check: fmt-check clippy build test doc audit test-msrv
+    echo "check: all checks passed"
+
+alias gate := check
 
 # Fail when any file is not rustfmt-formatted
 fmt-check:
@@ -43,9 +45,10 @@ clippy:
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 
-# Check dependencies against the RustSec advisory database (needs cargo-audit)
+# Check dependencies against the RustSec advisory database (needs cargo-audit);
+# also fails on yanked, unmaintained and unsound crates
 audit:
-    cargo audit
+    cargo audit --deny warnings
 
 # Build and test on the minimum supported Rust version (installs it if missing)
 test-msrv:

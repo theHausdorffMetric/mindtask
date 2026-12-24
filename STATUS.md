@@ -37,7 +37,7 @@ the CLI modules.
 
 **0.15.0-dev (2026-11-27; never published on its own, ships in
 0.17.0): Phase 1, safe writes** — tasks 291–297 of the ideas
-tracker. `just gate` (fmt, clippy, tests, doc, audit, MSRV 1.89) and a CI
+tracker. `just check` (fmt, clippy, tests, doc, audit, MSRV 1.89) and a CI
 workflow (local branch `ci/github-actions`: the agent token cannot push
 workflow files); randomized model tests (found and fixed a non-atomic
 `edit_task`); binary tests for every command family; two synthetic boards.
